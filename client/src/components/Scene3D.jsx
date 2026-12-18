@@ -275,6 +275,17 @@ function CoreScene() {
 export default function Scene3D({ variant = 'globe', className = '' }) {
   const hostRef = useRef(null);
   const [active, setActive] = useState(true);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [lowPower, setLowPower] = useState(false);
+
+  useEffect(() => {
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const updatePreference = () => setReducedMotion(preference.matches);
+    updatePreference();
+    preference.addEventListener?.('change', updatePreference);
+    setLowPower((navigator.hardwareConcurrency || 8) <= 4);
+    return () => preference.removeEventListener?.('change', updatePreference);
+  }, []);
 
   // Pause rendering entirely when the canvas scrolls out of view.
   useEffect(() => {
@@ -286,11 +297,14 @@ export default function Scene3D({ variant = 'globe', className = '' }) {
   }, []);
 
   const isGlobe = variant === 'globe';
+  if (reducedMotion || lowPower) {
+    return <div ref={hostRef} className={`relative overflow-hidden bg-[radial-gradient(circle_at_55%_45%,rgba(225,6,0,0.2),transparent_42%),linear-gradient(135deg,#090909,#120606)] ${className}`} aria-hidden="true" />;
+  }
   return (
     <div ref={hostRef} className={className} aria-hidden="true">
       <Canvas
-        dpr={[1, 1.5]}
-        frameloop={active ? 'always' : 'never'}
+        dpr={[1, 2]}
+        frameloop={active && !reducedMotion ? 'always' : 'never'}
         camera={{ position: isGlobe ? [0, 0.35, 7.1] : [0, 0.2, 5.4], fov: isGlobe ? 42 : 45 }}
         gl={{ antialias: true, alpha: !isGlobe, powerPreference: 'high-performance' }}
         onCreated={({ gl }) => gl.setClearColor('#000000', isGlobe ? 1 : 0)}

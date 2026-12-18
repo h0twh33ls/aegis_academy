@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion, useMotionTemplate, useMotionValue, useSpring } from 'framer-motion';
 import { ArrowUp, Command, Siren, TerminalSquare } from 'lucide-react';
-import { aegisEvent, cn, navigateTo } from '../lib/utils.js';
+import { aegisEvent, navigateTo } from '../lib/utils.js';
 
 /* ------------------------------------------------------------------ cursor */
 export function CursorFX() {

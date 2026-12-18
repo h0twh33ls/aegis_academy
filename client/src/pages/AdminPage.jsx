@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { cloneElement, isValidElement, useCallback, useEffect, useId, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, BookOpen, Briefcase, FileText, Inbox, LayoutDashboard, LogOut,
@@ -10,16 +10,21 @@ import { articleCategoryOptions, courseLevels, leadInterestOptions, leadStatuses
 import { Button } from '../components/ui/button.jsx';
 import { Input, Label, NativeSelect, Textarea } from '../components/ui/form-controls.jsx';
 import { cn } from '../lib/utils.js';
+import Skeleton from '../components/ui/skeleton.jsx';
 
 // ---------------------------------------------------------------------------
 // Shared primitives
 // ---------------------------------------------------------------------------
 
 function Field({ label, children, className, hint }) {
+  const generatedId = useId();
+  const control = isValidElement(children)
+    ? cloneElement(children, { id: children.props.id || generatedId })
+    : children;
   return (
     <div className={cn('grid gap-1.5', className)}>
-      <Label>{label}</Label>
-      {children}
+      <Label htmlFor={isValidElement(control) ? control.props.id : undefined}>{label}</Label>
+      {control}
       {hint && <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-zinc-600">{hint}</p>}
     </div>
   );
@@ -138,7 +143,7 @@ function OverviewSection() {
   }, []);
 
   if (error) return <ErrorNote error={error} />;
-  if (!data) return <p className="py-16 text-center font-mono text-xs uppercase tracking-[0.22em] text-zinc-500">Loading overview<span className="ml-1 inline-block animate-blink">▊</span></p>;
+  if (!data) return <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label="Loading overview" aria-busy="true">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-28" />)}</div>;
 
   const cards = [
     ['Courses', data.courses, BookOpen],
@@ -947,7 +952,7 @@ function SettingsSection() {
   }, []);
 
   if (error) return <ErrorNote error={error} />;
-  if (!settings) return <p className="py-16 text-center font-mono text-xs uppercase tracking-[0.22em] text-zinc-500">Loading settings<span className="ml-1 inline-block animate-blink">▊</span></p>;
+  if (!settings) return <div className="grid max-w-4xl gap-5" aria-label="Loading settings" aria-busy="true"><Skeleton className="h-12" /><Skeleton className="h-28" /><Skeleton className="h-40" /></div>;
 
   const set = (k) => (e) => { setSettings((s) => ({ ...s, [k]: e.target.value })); setSaved(false); };
   const setList = (k) => (v) => { setSettings((s) => ({ ...s, [k]: v })); setSaved(false); };
@@ -1054,7 +1059,14 @@ export default function AdminPage() {
   if (!user) return <Navigate to="/login" replace state={{ from: '/admin' }} />;
   if (user.role !== 'admin') return <Navigate to="/dashboard" replace />;
 
-  const onLogout = async () => { await logout(); navigate('/'); };
+  const onLogout = async () => {
+    try {
+      await logout();
+      navigate('/');
+    } catch (error) {
+      window.alert(error.message);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-background text-foreground">

@@ -49,7 +49,7 @@ seed data — the catalogue starts empty and is populated via the admin dashboar
 2. Copy its connection string (looks like
    `postgresql://user:pass@ep-xxx.ap-southeast-1.aws.neon.tech/dbname?sslmode=require`).
 3. Create `server/.env` from `server/.env.example` and set `DATABASE_URL=…`.
-4. `npm run dev` — the server logs `[db] PostgreSQL connected (Neon) — schema ready & seeded.`
+4. `npm run dev` — the server logs `[db] PostgreSQL connected (Neon) — schema ready.`
 
 ### Option B — Local PostgreSQL via Docker (testing only)
 
@@ -63,7 +63,8 @@ Then in `server/.env`:
 DATABASE_URL=postgresql://aegis:aegis@localhost:5432/aegis
 ```
 
-Optional one-off seeding: `npm run seed`.
+`npm run seed` just runs `initDb()` — it creates the schema and default settings
+row; there is no content to seed (everything is admin-created).
 
 ## API
 
@@ -71,11 +72,13 @@ Optional one-off seeding: `npm run seed`.
 |---|---|
 | `GET /api/health` | Liveness + active database mode (`postgres` / `memory`) |
 | `GET /api/services` | All services (VAPT, Red Teaming, …) |
+| `GET /api/services/:slug` | Single service brief |
 | `GET /api/courses?track=&level=&search=` | Filterable course catalogue |
 | `GET /api/courses/:slug` | Single course |
+| `GET /api/settings` | Public site settings (announcement, hero stats, testimonials, FAQs, contact email) |
 | `POST /api/enrollments` | `{ courseSlug, name, email, phone?, cohort? }` → `{ ref }` |
 | `POST /api/leads` | `{ name, email, company?, interest, message? }` → `{ ref }` |
-| `GET /api/stats` | Catalogue + enrolment/lead counts |
+| `GET /api/stats` | Admin-only catalogue, user, enrolment and lead counts |
 | `GET /api/articles?category=&search=` | Research articles (featured flag honoured) |
 | `GET /api/articles/:slug` | Single article with full body |
 | `POST /api/auth/register` | `{ name, email, password }` → `{ user, csrfToken }` + session cookie |
@@ -104,6 +107,12 @@ All `/api/admin/*` mutations require the admin role **and** a CSRF token
 (`x-csrf-token` header, issued at login). The last admin cannot be demoted or
 deleted.
 
+Admin endpoints (all under `/api/admin/`, GETs need only the admin session,
+mutations also need CSRF): `overview`, `settings` (GET/PATCH), `users`
+(GET/POST, `PATCH`/`DELETE /:id` for role/delete), and full CRUD on
+`courses`, `services`, `articles`, `enrollments` (`PATCH`/`DELETE /:ref`),
+and `leads` (`PATCH`/`DELETE /:id`). See `docs/API_AND_DB.md` for the full table.
+
 Validation: names/emails/interests are checked server-side; bad input returns
 `400 { ok:false, error }`.
 
@@ -125,13 +134,21 @@ client/                 React + Vite + Tailwind + shadcn/ui + Framer Motion + Th
     AdminPage.jsx       AdminPage (/admin — standalone CRUD console)
   src/context/AuthContext.jsx  cookie session + CSRF token
   src/lib/api.js        API client (+ retry, admin CRUD helpers)
-  src/data/catalog.js   UI filter constants (levels, article categories, lead enums)
+  src/data/catalog.js   UI filter constants (levels, categories, lead enums)
+api/index.js            Vercel serverless entry — re-exports the Express app
+vercel.json             Vercel build/rewrite config (sin1, /api → function)
 server/
-  src/index.js          Express app & routes
-  src/db.js             Postgres (Neon/local) or in-memory data layer + auto-seed
-  src/seedData.js       canonical courses & services
-  src/seed.js           `npm run seed` helper
+  src/index.js          Express app composition, middleware, auth and error handling
+  src/routes/           Public, auth and admin HTTP routes
+  src/services/         Authentication workflows
+  src/db.js             Postgres (Neon/local) or in-memory data layer + auto-schema
+  src/auth.js           scrypt password hashing + session/CSRF token helpers
+  src/schemas.js         Strict Zod request body, query and parameter validation
+  src/seedData.js       empty catalogue + article categories + default settings
+  src/seed.js           `npm run seed` helper (schema init only)
 docker-compose.yml      local Postgres for testing
+docs/                   TECH_STACK · ARCHITECTURE · API_AND_DB
+AGENTS.md               conventions & commands for AI agents
 ```
 
 ## Production notes
@@ -142,3 +159,6 @@ docker-compose.yml      local Postgres for testing
   `PORT` provided by the platform, and `ADMIN_EMAIL`/`ADMIN_PASSWORD` for the admin account.
   Schema is created automatically on boot; there is no seed data — all content is
   created through the admin dashboard.
+- Or deploy the whole repo to Vercel — `vercel.json` builds `client/dist` and routes
+  `/api/*` to the serverless function in `api/index.js`. Set `DATABASE_URL`,
+  `ADMIN_*`, and optionally `CORS_ORIGIN` in the Vercel project env vars.

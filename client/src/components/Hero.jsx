@@ -5,6 +5,7 @@ import { Button } from './ui/button.jsx';
 import { Badge } from './ui/badge.jsx';
 import { Counter, EASE } from './motion.jsx';
 import { fetchSettings } from '../lib/api.js';
+import SceneFallback from './SceneFallback.jsx';
 
 const Scene3D = lazy(() => import('./Scene3D.jsx'));
 
@@ -13,15 +14,6 @@ const line = (delay) => ({
   animate: { y: '0%' },
   transition: { duration: 0.9, delay, ease: EASE },
 });
-
-function PacketCounter() {
-  const [pkts, setPkts] = useState(48291);
-  useEffect(() => {
-    const id = setInterval(() => setPkts((v) => Math.max(31000, v + Math.round((Math.random() - 0.42) * 2400))), 900);
-    return () => clearInterval(id);
-  }, []);
-  return <span className="tabular-nums">{pkts.toLocaleString('en-IN')}</span>;
-}
 
 function FloatCard({ className, delay = 0, duration = 5, children }) {
   return (
@@ -55,7 +47,7 @@ export default function Hero() {
     <section id="top" className="relative overflow-hidden pt-36 md:pt-44">
       {/* 3D layer — a single canvas: full-bleed & faint on mobile, right-weighted on desktop */}
       <div className="absolute inset-y-0 right-0 w-full opacity-40 sm:w-[64%] sm:opacity-90" aria-hidden="true">
-        <Suspense fallback={null}>
+        <Suspense fallback={<SceneFallback className="h-full w-full" />}>
           <Scene3D variant="globe" className="h-full w-full" />
         </Suspense>
       </div>
@@ -126,8 +118,8 @@ export default function Hero() {
       <FloatCard className="right-[4%] top-[21%]" delay={0} duration={5}>
         <Activity className="size-5 text-red-400" />
         <span>
-          <span className="block font-mono text-[9px] font-bold uppercase tracking-[0.24em] text-zinc-500">Packets / sec</span>
-          <span className="block font-display text-lg font-bold leading-tight text-white"><PacketCounter /></span>
+          <span className="block font-mono text-[9px] font-bold uppercase tracking-[0.24em] text-zinc-500">Training range</span>
+          <span className="block font-display text-lg font-bold leading-tight text-white">Simulation</span>
         </span>
         <span className="size-1.5 animate-pulse bg-emerald-400" aria-hidden="true" />
       </FloatCard>

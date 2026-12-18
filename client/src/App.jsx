@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import Lenis from 'lenis';
 import { AnimatePresence, motion, useScroll, useSpring } from 'framer-motion';
 import { AuthProvider } from './context/AuthContext.jsx';
+import ProtectedRoute from './components/ProtectedRoute.jsx';
 import Navbar from './components/Navbar.jsx';
 import Footer from './components/Footer.jsx';
 import FloatingTerminal from './components/FloatingTerminal.jsx';
@@ -27,6 +28,41 @@ function ScrollProgress() {
       aria-hidden="true"
     />
   );
+}
+
+function RouteMetadata() {
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    const metaByRoute = [
+      { match: (path) => path === '/', title: 'Aegis Academy | Cybersecurity Training & Security Testing', description: 'Authorised security testing, red-team operations and practical cybersecurity training from Aegis Academy.' },
+      { match: (path) => path === '/research', title: 'Security Research | Aegis Academy', description: 'Technical research briefs on intrusion paths, defensive engineering and security operations.' },
+      { match: (path) => path.startsWith('/articles/'), title: 'Research Brief | Aegis Academy', description: 'Aegis research on practical cybersecurity, threat analysis and defence.' },
+      { match: (path) => path.startsWith('/courses/'), title: 'Cybersecurity Programme | Aegis Academy', description: 'Programme outline, curriculum and enrolment information from Aegis Academy.' },
+      { match: (path) => path === '/login', title: 'Operator Login | Aegis Academy', description: 'Sign in to your Aegis Academy operator account.', robots: 'noindex, nofollow' },
+      { match: (path) => path === '/register', title: 'Create an Account | Aegis Academy', description: 'Create an account to manage your Aegis Academy enrolments.', robots: 'noindex, nofollow' },
+      { match: (path) => path === '/dashboard', title: 'Operator Dashboard | Aegis Academy', description: 'Manage your Aegis Academy enrolments and account.', robots: 'noindex, nofollow' },
+      { match: (path) => path.startsWith('/admin'), title: 'Administration | Aegis Academy', description: 'Aegis Academy administration console.', robots: 'noindex, nofollow' },
+    ];
+    const meta = metaByRoute.find((entry) => entry.match(pathname)) || metaByRoute[0];
+    document.title = meta.title;
+
+    const setMeta = (selector, attributes, content) => {
+      let element = document.head.querySelector(selector);
+      if (!element) {
+        element = document.createElement('meta');
+        Object.entries(attributes).forEach(([name, value]) => element.setAttribute(name, value));
+        document.head.appendChild(element);
+      }
+      element.setAttribute('content', content);
+    };
+    setMeta('meta[name="description"]', { name: 'description' }, meta.description);
+    setMeta('meta[property="og:title"]', { property: 'og:title' }, meta.title);
+    setMeta('meta[property="og:description"]', { property: 'og:description' }, meta.description);
+    setMeta('meta[name="robots"]', { name: 'robots' }, meta.robots || 'index, follow');
+  }, [pathname]);
+
+  return null;
 }
 
 function Shell() {
@@ -63,6 +99,7 @@ function Shell() {
     const onClick = (e) => {
       const anchor = e.target.closest?.('a[href^="#"]');
       if (!anchor) return;
+      if (anchor.closest('[data-lenis-prevent], [data-scrollable], [role="dialog"]')) return;
       const id = anchor.getAttribute('href');
       if (!id || id === '#') return;
       const target = document.querySelector(id);
@@ -102,8 +139,9 @@ function Shell() {
   if (isAdminArea) {
     return (
       <div className="min-h-screen bg-background text-foreground">
+        <RouteMetadata />
         <Routes>
-          <Route path="/admin" element={<AdminPage />} />
+          <Route path="/admin" element={<ProtectedRoute role="admin"><AdminPage /></ProtectedRoute>} />
           <Route path="*" element={<Navigate to="/admin" replace />} />
         </Routes>
       </div>
@@ -112,6 +150,7 @@ function Shell() {
 
   return (
     <div className="min-h-screen bg-background text-foreground">
+      <RouteMetadata />
       <ScrollProgress />
       <CursorFX />
       <Navbar />
@@ -122,7 +161,7 @@ function Shell() {
         <Route path="/courses/:slug" element={<CoursePage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
-        <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <Footer />

@@ -6,6 +6,7 @@ import { fetchMyEnrollments } from '../lib/api.js';
 import { loadBookmarks, formatDate } from '../components/Research.jsx';
 import { Button } from '../components/ui/button.jsx';
 import { Reveal } from '../components/motion.jsx';
+import Skeleton from '../components/ui/skeleton.jsx';
 
 export default function DashboardPage() {
   const { user, loading, logout } = useAuth();
@@ -23,7 +24,7 @@ export default function DashboardPage() {
   }, [user, loading]);
 
   if (loading) {
-    return <main className="pb-28 pt-40"><p className="text-center font-mono text-xs uppercase tracking-[0.24em] text-zinc-500">Verifying session<span className="ml-1 inline-block animate-blink">▊</span></p></main>;
+    return <main className="container min-h-[50vh] pb-28 pt-40" aria-busy="true"><Skeleton className="mx-auto h-8 max-w-sm" /></main>;
   }
   if (!user) return <Navigate to="/login" replace state={{ from: '/dashboard' }} />;
 
@@ -31,8 +32,12 @@ export default function DashboardPage() {
   const savedCount = loadBookmarks().length;
 
   const onLogout = async () => {
-    await logout();
-    navigate('/');
+    try {
+      await logout();
+      navigate('/');
+    } catch (error) {
+      window.alert(error.message);
+    }
   };
 
   return (
@@ -61,11 +66,10 @@ export default function DashboardPage() {
           </div>
         </Reveal>
 
-        <div className="mt-6 grid gap-px border border-zinc-800 bg-zinc-800 sm:grid-cols-3">
+        <div className="mt-6 grid gap-px border border-zinc-800 bg-zinc-800 sm:grid-cols-2">
           {[
             ['My enrolments', state.loading ? '…' : enrollments.length],
             ['Saved articles', savedCount],
-            ['Range access', '24×7'],
           ].map(([label, value]) => (
             <div key={label} className="bg-zinc-950 px-6 py-6 text-center">
               <p className="font-display text-3xl font-bold text-white">{value}</p>
@@ -80,10 +84,12 @@ export default function DashboardPage() {
           </h2>
           {state.error && <p className="mt-4 border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200" role="alert">{state.error}</p>}
           {state.loading ? (
-            <p className="py-10 font-mono text-xs uppercase tracking-[0.22em] text-zinc-500">Loading enrolments<span className="ml-1 inline-block animate-blink">▊</span></p>
+            <div className="mt-5 grid gap-2" aria-label="Loading enrolments" aria-busy="true">
+              {Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-20" />)}
+            </div>
           ) : enrollments.length === 0 ? (
             <div className="mt-5 border border-dashed border-zinc-800 p-8 text-center">
-              <p className="text-zinc-400">No enrolments yet. Your reserved seats will appear here.</p>
+              <p className="text-zinc-400">No account-linked enrolments yet. Reservations made while signed in with this account appear here.</p>
               <Button asChild className="mt-5"><Link to="/#academy">Browse Academy courses <ArrowRight /></Link></Button>
             </div>
           ) : (

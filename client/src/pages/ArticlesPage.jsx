@@ -7,6 +7,7 @@ import { Input, Label } from '../components/ui/form-controls.jsx';
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs.jsx';
 import { Reveal, SectionTag, Stagger, StaggerItem } from '../components/motion.jsx';
 import { cn } from '../lib/utils.js';
+import Skeleton from '../components/ui/skeleton.jsx';
 
 export default function ArticlesPage() {
   const [articles, setArticles] = useState([]);
@@ -78,7 +79,10 @@ export default function ArticlesPage() {
         </Reveal>
 
         {loading ? (
-          <p className="py-20 text-center font-mono text-xs uppercase tracking-[0.24em] text-zinc-500">Loading research<span className="ml-1 inline-block animate-blink">▊</span></p>
+          <div className="mt-8 grid gap-px border border-zinc-800 bg-zinc-800 md:grid-cols-2" aria-label="Loading research" aria-busy="true">
+            <Skeleton className="h-64 md:col-span-2" />
+            {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-56" />)}
+          </div>
         ) : visible.length === 0 ? (
           <p className="mt-8 border border-dashed border-zinc-800 py-20 text-center font-mono text-xs uppercase tracking-[0.22em] text-zinc-500">
             {savedOnly ? 'No bookmarked articles yet — tap the bookmark icon on any article.' : 'No articles match those filters.'}

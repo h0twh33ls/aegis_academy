@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { ArrowRight, CheckCircle2, FileKey2, Timer, UserCheck } from 'lucide-react';
 import { fetchSettings, submitLead } from '../lib/api.js';
 import { Button } from './ui/button.jsx';
-import { Input, Label, NativeSelect, Textarea } from './ui/form-controls.jsx';
+import { FieldError, Input, Label, NativeSelect, Textarea } from './ui/form-controls.jsx';
 import { Reveal, SectionTag } from './motion.jsx';
 import { leadInterestOptions as INTERESTS } from '../data/catalog.js';
 
@@ -19,7 +19,7 @@ const ASSURANCES = [
 export default function Contact() {
   const [form, setForm] = useState(EMPTY);
   const [contactEmail, setContactEmail] = useState('');
-  const [state, setState] = useState({ status: 'idle', error: '', ref: '' });
+  const [state, setState] = useState({ status: 'idle', error: '', fields: {}, ref: '' });
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   useEffect(() => {
@@ -31,7 +31,7 @@ export default function Contact() {
     setState({ status: 'busy', error: '', ref: '' });
     try {
       const { ref } = await submitLead(form);
-      setState({ status: 'done', error: '', ref });
+      setState({ status: 'done', error: '', fields: {}, ref });
       setForm(EMPTY);
     } catch (err) {
       setState({
@@ -39,6 +39,7 @@ export default function Contact() {
         error: err.message === 'Failed to fetch'
           ? 'Could not reach the server. Start the API (npm run dev) and try again.'
           : err.message || 'Something went wrong. Please try again.',
+        fields: err.fields || {},
         ref: '',
       });
     }
@@ -87,23 +88,24 @@ export default function Contact() {
                   Reference <code className="font-mono text-emerald-300">{state.ref}</code>. Confirmation is in your inbox;
                   an Aegis consultant follows up within one business day.
                 </p>
-                <Button type="button" variant="outline" className="mt-6" onClick={() => setState({ status: 'idle', error: '', ref: '' })}>
+                <Button type="button" variant="outline" className="mt-6" onClick={() => setState({ status: 'idle', error: '', fields: {}, ref: '' })}>
                   Send another transmission
                 </Button>
               </motion.div>
             ) : (
               <div className="grid gap-5">
                 <div className="grid gap-5 sm:grid-cols-2">
-                  <div className="grid gap-2"><Label htmlFor="c-name">Full name *</Label><Input id="c-name" required value={form.name} onChange={set('name')} placeholder="Your name" autoComplete="name" /></div>
-                  <div className="grid gap-2"><Label htmlFor="c-email">Email *</Label><Input id="c-email" required type="email" value={form.email} onChange={set('email')} placeholder="you@company.com" autoComplete="email" /></div>
+                  <div className="grid gap-2"><Label htmlFor="c-name">Full name *</Label><Input id="c-name" required value={form.name} onChange={set('name')} placeholder="Your name" autoComplete="name" aria-invalid={Boolean(state.fields?.name)} aria-describedby="c-name-error" /><FieldError id="c-name-error">{state.fields?.name}</FieldError></div>
+                  <div className="grid gap-2"><Label htmlFor="c-email">Email *</Label><Input id="c-email" required type="email" value={form.email} onChange={set('email')} placeholder="you@company.com" autoComplete="email" aria-invalid={Boolean(state.fields?.email)} aria-describedby="c-email-error" /><FieldError id="c-email-error">{state.fields?.email}</FieldError></div>
                 </div>
-                <div className="grid gap-2"><Label htmlFor="c-company">Company / institution <span className="normal-case text-zinc-600">(optional)</span></Label><Input id="c-company" value={form.company} onChange={set('company')} placeholder="Organisation name" autoComplete="organization" /></div>
+                <div className="grid gap-2"><Label htmlFor="c-company">Company / institution <span className="normal-case text-zinc-600">(optional)</span></Label><Input id="c-company" value={form.company} onChange={set('company')} placeholder="Organisation name" autoComplete="organization" aria-invalid={Boolean(state.fields?.company)} aria-describedby="c-company-error" /><FieldError id="c-company-error">{state.fields?.company}</FieldError></div>
                 <div className="grid gap-2"><Label htmlFor="c-interest">Mission type *</Label>
-                  <NativeSelect id="c-interest" value={form.interest} onChange={set('interest')}>
+                  <NativeSelect id="c-interest" value={form.interest} onChange={set('interest')} aria-invalid={Boolean(state.fields?.interest)} aria-describedby="c-interest-error">
                     {INTERESTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </NativeSelect>
+                  <FieldError id="c-interest-error">{state.fields?.interest}</FieldError>
                 </div>
-                <div className="grid gap-2"><Label htmlFor="c-message">Situation report</Label><Textarea id="c-message" rows={4} value={form.message} onChange={set('message')} placeholder="e.g. We need a VAPT before our SOC 2 audit next month. 3 web apps, 1 API…" /></div>
+                <div className="grid gap-2"><Label htmlFor="c-message">Situation report</Label><Textarea id="c-message" rows={4} value={form.message} onChange={set('message')} placeholder="e.g. We need a VAPT before our SOC 2 audit next month. 3 web apps, 1 API…" aria-invalid={Boolean(state.fields?.message)} aria-describedby="c-message-error" /><FieldError id="c-message-error">{state.fields?.message}</FieldError></div>
                 {state.status === 'error' && <p className="border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200" role="alert">{state.error}</p>}
                 <Button type="submit" size="lg" className="w-full" disabled={state.status === 'busy'}>
                   {state.status === 'busy' ? 'Encrypting & sending…' : <><span>Transmit request</span><ArrowRight /></>}

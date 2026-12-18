@@ -9,6 +9,9 @@ export const courses = [];
 export const articleCategories = ['All', 'Red Team Research', 'Methodology', 'Detection & Blue Team', 'Threat Intel', 'Purple Team'];
 export const articles = [];
 
+// Export without 'All' for API validation
+export const articleCategoriesForValidation = articleCategories.filter((c) => c !== 'All');
+
 // ---- Detailed course outlines (merged into courses above at load) -----------------
 export const courseDetails = {};
 

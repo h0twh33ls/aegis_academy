@@ -1,5 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { fetchMe, loginUser, logoutUser, registerUser, setCsrfToken } from '../lib/api.js';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  fetchMe, loginUser, logoutUser, registerUser, setCsrfToken, setSessionExpiredHandler,
+} from '../lib/api.js';
 
 const AuthContext = createContext(null);
 const USER_KEY = 'aegis_user';
@@ -9,8 +11,10 @@ export function AuthProvider({ children }) {
     try { return JSON.parse(localStorage.getItem(USER_KEY) || 'null'); } catch { return null; }
   });
   const [loading, setLoading] = useState(true);
+  const authVersion = useRef(0);
 
   const persist = useCallback((nextUser, csrfToken) => {
+    authVersion.current += 1;
     setUser(nextUser);
     setCsrfToken(csrfToken);
     if (nextUser) localStorage.setItem(USER_KEY, JSON.stringify(nextUser));
@@ -20,17 +24,22 @@ export function AuthProvider({ children }) {
   // Validate the cookie session on cold load; clear it if the server rejects it.
   useEffect(() => {
     let alive = true;
+    const versionAtStart = authVersion.current;
     fetchMe()
       .then((body) => {
-        if (!alive) return;
+        if (!alive || authVersion.current !== versionAtStart) return;
         setCsrfToken(body.csrfToken);
         setUser(body.user);
         localStorage.setItem(USER_KEY, JSON.stringify(body.user));
       })
-      .catch(() => { if (alive) persist(null, null); })
+      .catch(() => {
+        if (alive && authVersion.current === versionAtStart) persist(null, null);
+      })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [persist]);
+
+  useEffect(() => setSessionExpiredHandler(() => persist(null, null)), [persist]);
 
   const login = useCallback(async (email, password) => {
     const body = await loginUser({ email, password });
@@ -45,7 +54,7 @@ export function AuthProvider({ children }) {
   }, [persist]);
 
   const logout = useCallback(async () => {
-    try { await logoutUser(); } catch { /* session may already be expired */ }
+    await logoutUser();
     persist(null, null);
   }, [persist]);
 

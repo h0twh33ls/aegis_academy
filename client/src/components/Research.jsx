@@ -6,6 +6,7 @@ import { Badge } from './ui/badge.jsx';
 import { Button } from './ui/button.jsx';
 import { Reveal, SectionTag, Stagger, StaggerItem } from './motion.jsx';
 import { cn } from '../lib/utils.js';
+import Skeleton from './ui/skeleton.jsx';
 
 const BOOKMARK_KEY = 'aegis_bookmarks';
 
@@ -105,7 +106,10 @@ export default function Research() {
         </Reveal>
 
         {loading ? (
-          <p className="py-16 text-center font-mono text-xs uppercase tracking-[0.24em] text-zinc-500">Loading research<span className="ml-1 inline-block animate-blink">▊</span></p>
+          <div className="mt-12 grid gap-px border border-zinc-800 bg-zinc-800 md:grid-cols-2" aria-label="Loading research" aria-busy="true">
+            <Skeleton className="h-64 md:col-span-2" />
+            {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-52" />)}
+          </div>
         ) : (
           <Stagger className="mt-12 grid gap-px border border-zinc-800 bg-zinc-800 md:grid-cols-2" gap={0.09}>
             {featured && (

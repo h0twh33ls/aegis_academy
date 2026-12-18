@@ -1,5 +1,23 @@
 const BASE = import.meta.env.VITE_API_BASE || '';
 const CSRF_KEY = 'aegis_csrf';
+const REQUEST_TIMEOUT_MS = 15000;
+let sessionExpiredHandler = null;
+
+export class ApiError extends Error {
+  constructor(message, { status = 0, fields = {} } = {}) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.fields = fields;
+  }
+}
+
+export function setSessionExpiredHandler(handler) {
+  sessionExpiredHandler = handler;
+  return () => {
+    if (sessionExpiredHandler === handler) sessionExpiredHandler = null;
+  };
+}
 
 /** Store the CSRF token issued at login/register; sent on every mutation. */
 export function setCsrfToken(token) {
@@ -12,21 +30,64 @@ function csrfHeaders() {
   return token ? { 'x-csrf-token': token } : {};
 }
 
+async function request(path, options, handleResponse) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const response = await fetch(`${BASE}${path}`, {
+      ...options,
+      credentials: 'include',
+      signal: controller.signal,
+    });
+    return handleResponse ? await handleResponse(response) : response;
+  } catch (error) {
+    if (error.name === 'AbortError') throw new ApiError('Request timed out. Please try again.');
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function isSessionRoute(path) {
+  return path.startsWith('/api/admin/')
+    || path.startsWith('/api/me/')
+    || path === '/api/auth/change-password';
+}
+
+async function readResponse(path, res) {
+  let body;
+  try {
+    body = await res.json();
+  } catch (error) {
+    if (error.name === 'AbortError') throw error;
+    throw new ApiError('Invalid response from server.', { status: res.status });
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw new ApiError('Invalid response from server.', { status: res.status });
+  }
+  if (body.csrfToken) setCsrfToken(body.csrfToken);
+  if (!res.ok || body.ok === false) {
+    if (res.status === 401 && isSessionRoute(path)) sessionExpiredHandler?.();
+    throw new ApiError(body.error || `Request failed (${res.status})`, {
+      status: res.status,
+      fields: body.fields || {},
+    });
+  }
+  return body;
+}
+
 async function getJson(path) {
   // One retry absorbs the common dev race where the API is still booting
   // when the page (and its Vite proxy) first asks for data.
   let lastError;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const res = await fetch(`${BASE}${path}`, {
-        credentials: 'include',
+      return await request(path, {
         headers: { Accept: 'application/json' },
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok || body.ok === false) throw new Error(body.error || `Request failed (${res.status})`);
-      return body;
+      }, (res) => readResponse(path, res));
     } catch (err) {
       lastError = err;
+      if (err instanceof ApiError) break;
       if (attempt === 0) await new Promise((r) => setTimeout(r, 800));
       else break;
     }
@@ -35,20 +96,15 @@ async function getJson(path) {
 }
 
 async function sendJson(path, method, payload) {
-  const res = await fetch(`${BASE}${path}`, {
+  return request(path, {
     method,
-    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
       ...csrfHeaders(),
     },
     body: JSON.stringify(payload ?? {}),
-  });
-  const body = await res.json().catch(() => ({}));
-  if (body.csrfToken) setCsrfToken(body.csrfToken);
-  if (!res.ok || body.ok === false) throw new Error(body.error || `Request failed (${res.status})`);
-  return body;
+  }, (res) => readResponse(path, res));
 }
 
 const postJson = (path, payload) => sendJson(path, 'POST', payload);

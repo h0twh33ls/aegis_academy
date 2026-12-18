@@ -1,7 +1,7 @@
 import pg from 'pg';
 import { services, courses, articles, defaultSettings } from './seedData.js';
 import {
-  hashPassword, hashToken, newSessionToken, newCsrfToken, SESSION_TTL_MS,
+  hashPassword, hashToken, newSessionToken, newCsrfToken, SESSION_TTL_MS, SESSION_IDLE_MS,
 } from './auth.js';
 
 /**
@@ -17,12 +17,54 @@ const isNeon = connectionString && /neon\.tech/.test(connectionString);
 export const pool = connectionString
   ? new pg.Pool({
       connectionString,
-      ssl: isNeon ? { rejectUnauthorized: false } : false,
+      ssl: isNeon ? { rejectUnauthorized: true } : false,
       max: 5,
+      idleTimeoutMillis: 10000,
+      connectionTimeoutMillis: 5000,
     })
   : null;
 
 export const dbMode = pool ? 'postgres' : 'memory';
+
+const COUNT_QUERIES = [
+  'SELECT COUNT(*)::int AS n FROM courses',
+  'SELECT COUNT(*)::int AS n FROM services',
+  'SELECT COUNT(*)::int AS n FROM articles',
+  'SELECT COUNT(*)::int AS n FROM users',
+  'SELECT COUNT(*)::int AS n FROM enrollments',
+  'SELECT COUNT(*)::int AS n FROM leads',
+];
+
+async function inTransaction(work) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await work(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (rollbackError) {
+      console.error('[db] transaction rollback failed:', rollbackError);
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+const ADMIN_MUTATION_LOCK = 684219731;
+
+function lastAdminError() {
+  const error = new Error('Cannot remove or demote the last admin.');
+  error.code = 'LAST_ADMIN';
+  return error;
+}
+
+async function lockAdminMutations(client) {
+  await client.query('SELECT pg_advisory_xact_lock($1::bigint)', [ADMIN_MUTATION_LOCK]);
+}
 
 // ---- in-memory fallback store -------------------------------------------------
 const memoryEnrollments = [];
@@ -138,6 +180,7 @@ export async function initDb() {
       must_change_password BOOLEAN NOT NULL DEFAULT false,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+    ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS user_id INT REFERENCES users(id) ON DELETE SET NULL;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user';
     ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT false;
     CREATE TABLE IF NOT EXISTS sessions (
@@ -146,15 +189,29 @@ export async function initDb() {
       csrf_hash TEXT NOT NULL DEFAULT '',
       user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       expires_at TIMESTAMPTZ NOT NULL,
+      last_activity_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
     ALTER TABLE sessions ADD COLUMN IF NOT EXISTS csrf_hash TEXT NOT NULL DEFAULT '';
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_activity_at TIMESTAMPTZ NOT NULL DEFAULT now();
     CREATE TABLE IF NOT EXISTS settings (
       key TEXT PRIMARY KEY,
       value JSONB NOT NULL DEFAULT '{}',
       updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
   `);
+
+  // Performance indexes on frequently queried columns
+  await pool.query('CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)');
+  await pool.query('CREATE INDEX IF NOT EXISTS idx_sessions_token_hash ON sessions(token_hash)');
+  await pool.query('CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id)');
+  await pool.query('CREATE INDEX IF NOT EXISTS idx_enrollments_email ON enrollments(email)');
+  await pool.query('CREATE INDEX IF NOT EXISTS idx_enrollments_course_slug ON enrollments(course_slug)');
+  await pool.query('CREATE INDEX IF NOT EXISTS idx_enrollments_user_id ON enrollments(user_id)');
+  await pool.query('CREATE INDEX IF NOT EXISTS idx_leads_email ON leads(email)');
+  await pool.query('CREATE INDEX IF NOT EXISTS idx_enrollments_created_at ON enrollments(created_at DESC)');
+  await pool.query('CREATE INDEX IF NOT EXISTS idx_leads_created_at ON leads(created_at DESC)');
+  await pool.query('CREATE INDEX IF NOT EXISTS idx_articles_published_on ON articles(published_on DESC)');
 
   for (const s of services) {
     await pool.query(
@@ -206,7 +263,7 @@ export async function initDb() {
     'INSERT INTO settings (key, value) VALUES ($1,$2) ON CONFLICT (key) DO NOTHING',
     ['site', JSON.stringify(defaultSettings)],
   );
-  console.log('[db] PostgreSQL connected'+(isNeon ? ' (Neon)' : ' (local)')+' — schema ready & seeded.');
+  console.log('[db] PostgreSQL connected'+(isNeon ? ' (Neon)' : ' (local)')+' — schema ready.');
 }
 
 // ---- row normalisation ----------------------------------------------------------
@@ -257,12 +314,12 @@ export async function getServices() {
 export async function createEnrollment(data) {
   const ref = nextRef('AEG-ENR');
   if (!pool) {
-    memoryEnrollments.push({ ...data, ref, createdAt: new Date().toISOString() });
+    memoryEnrollments.push({ ...data, userId: data.userId ?? null, ref, createdAt: new Date().toISOString() });
     return { ref };
   }
   await pool.query(
-    'INSERT INTO enrollments (ref, course_slug, name, email, phone, cohort) VALUES ($1,$2,$3,$4,$5,$6)',
-    [ref, data.courseSlug, data.name, data.email, data.phone ?? '', data.cohort ?? ''],
+    'INSERT INTO enrollments (ref, course_slug, name, email, phone, cohort, user_id) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+    [ref, data.courseSlug, data.name, data.email, data.phone ?? '', data.cohort ?? '', data.userId ?? null],
   );
   return { ref };
 }
@@ -289,10 +346,9 @@ export async function getStats() {
       enrollments: memoryEnrollments.length, leads: memoryLeads.length,
     };
   }
-  const count = async (table) => (await pool.query(`SELECT COUNT(*)::int AS n FROM ${table}`)).rows[0].n;
-  const [c, s, a, u, e, l] = await Promise.all([
-    count('courses'), count('services'), count('articles'), count('users'), count('enrollments'), count('leads'),
-  ]);
+  const [c, s, a, u, e, l] = await Promise.all(
+    COUNT_QUERIES.map(async (query) => (await pool.query(query)).rows[0].n),
+  );
   return { courses: c, services: s, articles: a, users: u, enrollments: e, leads: l };
 }
 
@@ -334,13 +390,17 @@ const internalUser = (r) => (r ? {
 export async function findUserByEmail(email) {
   const cleanEmail = String(email || '').toLowerCase().trim();
   if (!pool) return memoryUsers.find((u) => u.email === cleanEmail) ?? null;
-  const { rows } = await pool.query('SELECT * FROM users WHERE email = $1', [cleanEmail]);
+  const { rows } = await pool.query(
+    'SELECT id, name, email, password_hash, role, must_change_password, created_at FROM users WHERE email = $1',
+    [cleanEmail],
+  );
   return rows[0] ? internalUser(rows[0]) : null;
 }
 
 export async function createUser({ name, email, passwordHash, role = 'user', mustChangePassword = false }) {
   const cleanEmail = String(email).toLowerCase().trim();
   if (!pool) {
+    if (memoryUsers.some((user) => user.email === cleanEmail)) return null;
     const user = {
       id: ++memoryUserSeq, name, email: cleanEmail, passwordHash,
       role, mustChangePassword, createdAt: new Date().toISOString(),
@@ -349,10 +409,13 @@ export async function createUser({ name, email, passwordHash, role = 'user', mus
     return publicUser(user);
   }
   const { rows } = await pool.query(
-    'INSERT INTO users (name, email, password_hash, role, must_change_password) VALUES ($1,$2,$3,$4,$5) RETURNING *',
+    `INSERT INTO users (name, email, password_hash, role, must_change_password)
+     VALUES ($1,$2,$3,$4,$5)
+     ON CONFLICT (email) DO NOTHING
+     RETURNING id, name, email, role, must_change_password, created_at`,
     [name, cleanEmail, passwordHash, role, mustChangePassword],
   );
-  return publicUser(internalUser(rows[0]));
+  return rows[0] ? publicUser(internalUser(rows[0])) : null;
 }
 
 /**
@@ -367,8 +430,8 @@ export async function ensureAdminUser() {
   const existing = await findUserByEmail(email);
   if (existing) {
     if (existing.role !== 'admin') {
-      if (!pool) existing.role = 'admin';
-      else await pool.query('UPDATE users SET role = $1 WHERE email = $2', ['admin', email]);
+      await updateUserRole(existing.id, 'admin');
+      existing.role = 'admin';
     }
     return existing;
   }
@@ -385,33 +448,43 @@ export async function createSession(userId) {
   const token = newSessionToken();
   const csrfToken = newCsrfToken();
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+  const now = new Date();
   if (!pool) {
-    memorySessions.set(hashToken(token), { userId, expiresAt: expiresAt.getTime(), csrfHash: hashToken(csrfToken) });
+    memorySessions.set(hashToken(token), { userId, expiresAt: expiresAt.getTime(), lastActivityAt: now.getTime(), csrfHash: hashToken(csrfToken) });
     return { token, csrfToken };
   }
   await pool.query(
-    'INSERT INTO sessions (token_hash, csrf_hash, user_id, expires_at) VALUES ($1,$2,$3,$4)',
-    [hashToken(token), hashToken(csrfToken), userId, expiresAt],
+    'INSERT INTO sessions (token_hash, csrf_hash, user_id, expires_at, last_activity_at) VALUES ($1,$2,$3,$4,$5)',
+    [hashToken(token), hashToken(csrfToken), userId, expiresAt, now],
   );
   return { token, csrfToken };
 }
 
-/** Returns { user, csrfHash } for a session token, or null when invalid/expired. */
+/** Returns { user, csrfHash } for a session token, or null when invalid/expired/idle. */
 export async function getSession(token) {
   if (!token) return null;
   const tokenHash = hashToken(token);
+  const now = new Date();
   if (!pool) {
     const session = memorySessions.get(tokenHash);
-    if (!session || session.expiresAt < Date.now()) return null;
+    if (!session || session.expiresAt < now.getTime()) return null;
+    if (session.lastActivityAt < now.getTime() - SESSION_IDLE_MS) return null;
+    // Update last activity on each access
+    session.lastActivityAt = now.getTime();
     const user = publicUser(memoryUsers.find((u) => u.id === session.userId) ?? null);
     return user ? { user, csrfHash: session.csrfHash || '' } : null;
   }
   const { rows } = await pool.query(
-    `SELECT u.*, s.csrf_hash FROM sessions s JOIN users u ON u.id = s.user_id
-     WHERE s.token_hash = $1 AND s.expires_at > now()`,
-    [tokenHash],
+    `SELECT u.id, u.name, u.email, u.role, u.must_change_password, u.created_at, s.csrf_hash
+     FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = $1 AND s.expires_at > now()
+       AND s.last_activity_at > now() - ($2::bigint * INTERVAL '1 millisecond')`,
+    [tokenHash, SESSION_IDLE_MS],
   );
-  return rows[0] ? { user: publicUser(internalUser(rows[0])), csrfHash: rows[0].csrf_hash || '' } : null;
+  if (!rows[0]) return null;
+  // Update last_activity_at on each access
+  await pool.query('UPDATE sessions SET last_activity_at = now() WHERE token_hash = $1', [tokenHash]);
+  return { user: publicUser(internalUser(rows[0])), csrfHash: rows[0].csrf_hash || '' };
 }
 
 export async function getUserByToken(token) {
@@ -428,30 +501,120 @@ export async function updateUserPassword(userId, passwordHash) {
   await pool.query('UPDATE users SET password_hash = $1, must_change_password = false WHERE id = $2', [passwordHash, userId]);
 }
 
+export async function changePasswordAndRotateSessions(userId, passwordHash) {
+  const token = newSessionToken();
+  const csrfToken = newCsrfToken();
+  const tokenHash = hashToken(token);
+  const csrfHash = hashToken(csrfToken);
+  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+
+  if (!pool) {
+    const user = memoryUsers.find((item) => String(item.id) === String(userId));
+    if (!user) return null;
+    user.passwordHash = passwordHash;
+    user.mustChangePassword = false;
+    for (const [key, session] of memorySessions.entries()) {
+      if (String(session.userId) === String(userId)) memorySessions.delete(key);
+    }
+    const now = Date.now();
+    memorySessions.set(tokenHash, {
+      userId: user.id,
+      expiresAt: expiresAt.getTime(),
+      lastActivityAt: now,
+      csrfHash,
+    });
+    return { token, csrfToken };
+  }
+
+  return inTransaction(async (client) => {
+    const { rowCount } = await client.query(
+      'UPDATE users SET password_hash = $1, must_change_password = false WHERE id = $2',
+      [passwordHash, userId],
+    );
+    if (!rowCount) return null;
+    await client.query('DELETE FROM sessions WHERE user_id = $1', [userId]);
+    await client.query(
+      'INSERT INTO sessions (token_hash, csrf_hash, user_id, expires_at, last_activity_at) VALUES ($1,$2,$3,$4,now())',
+      [tokenHash, csrfHash, userId, expiresAt],
+    );
+    return { token, csrfToken };
+  });
+}
+
 export async function listUsers() {
   if (!pool) return memoryUsers.map(publicUser);
-  const { rows } = await pool.query('SELECT * FROM users ORDER BY created_at ASC');
+  const { rows } = await pool.query('SELECT id, name, email, role, must_change_password, created_at FROM users ORDER BY created_at ASC');
   return rows.map((r) => publicUser(internalUser(r)));
 }
 
 export async function updateUserRole(userId, role) {
   if (!pool) {
     const u = memoryUsers.find((x) => String(x.id) === String(userId));
-    if (u) u.role = role;
+    if (u) {
+      if (u.role === 'admin' && role !== 'admin'
+        && memoryUsers.filter((user) => user.role === 'admin').length <= 1) {
+        throw lastAdminError();
+      }
+      u.role = role;
+      for (const [key, session] of memorySessions.entries()) {
+        if (String(session.userId) === String(userId)) memorySessions.delete(key);
+      }
+    }
     return publicUser(u ?? null);
   }
-  const { rows } = await pool.query('UPDATE users SET role = $1 WHERE id = $2 RETURNING *', [role, userId]);
-  return rows[0] ? publicUser(internalUser(rows[0])) : null;
+  return inTransaction(async (client) => {
+    await lockAdminMutations(client);
+    const { rows: targetRows } = await client.query(
+      'SELECT role FROM users WHERE id = $1 FOR UPDATE',
+      [userId],
+    );
+    if (!targetRows[0]) return null;
+    if (targetRows[0].role === 'admin' && role !== 'admin') {
+      const { rows: adminRows } = await client.query(
+        'SELECT COUNT(*)::int AS count FROM users WHERE role = $1',
+        ['admin'],
+      );
+      if (adminRows[0].count <= 1) throw lastAdminError();
+    }
+    const { rows } = await client.query(
+      'UPDATE users SET role = $1 WHERE id = $2 RETURNING id, name, email, role, must_change_password, created_at',
+      [role, userId],
+    );
+    if (!rows[0]) return null;
+    await client.query('DELETE FROM sessions WHERE user_id = $1', [userId]);
+    return publicUser(internalUser(rows[0]));
+  });
 }
 
 export async function deleteUser(userId) {
   if (!pool) {
     const idx = memoryUsers.findIndex((x) => String(x.id) === String(userId));
-    if (idx >= 0) memoryUsers.splice(idx, 1);
+    if (idx < 0) return false;
+    if (memoryUsers[idx].role === 'admin'
+      && memoryUsers.filter((user) => user.role === 'admin').length <= 1) {
+      throw lastAdminError();
+    }
+    memoryUsers.splice(idx, 1);
     for (const [key, s] of memorySessions) if (String(s.userId) === String(userId)) memorySessions.delete(key);
-    return;
+    return true;
   }
-  await pool.query('DELETE FROM users WHERE id = $1', [userId]); // sessions cascade
+  return inTransaction(async (client) => {
+    await lockAdminMutations(client);
+    const { rows: targetRows } = await client.query(
+      'SELECT role FROM users WHERE id = $1 FOR UPDATE',
+      [userId],
+    );
+    if (!targetRows[0]) return false;
+    if (targetRows[0].role === 'admin') {
+      const { rows: adminRows } = await client.query(
+        'SELECT COUNT(*)::int AS count FROM users WHERE role = $1',
+        ['admin'],
+      );
+      if (adminRows[0].count <= 1) throw lastAdminError();
+    }
+    const { rowCount } = await client.query('DELETE FROM users WHERE id = $1', [userId]);
+    return rowCount > 0;
+  });
 }
 
 export async function countAdmins() {
@@ -465,18 +628,34 @@ export async function deleteSession(token) {
   await pool.query('DELETE FROM sessions WHERE token_hash = $1', [hashToken(token)]);
 }
 
-export async function getEnrollmentsByEmail(email) {
-  const cleanEmail = String(email || '').toLowerCase().trim();
+export async function deleteAllSessionsForUser(userId) {
+  if (!pool) {
+    for (const [key, s] of memorySessions.entries()) if (String(s.userId) === String(userId)) memorySessions.delete(key);
+    return;
+  }
+  await pool.query('DELETE FROM sessions WHERE user_id = $1', [userId]);
+}
+
+export async function getEnrollmentsByUserId(userId) {
   if (!pool) {
     return memoryEnrollments
-      .filter((e) => e.email.toLowerCase() === cleanEmail)
-      .map((e) => ({ ...e, courseTitle: courses.find((c) => c.slug === e.courseSlug)?.title ?? e.courseSlug }));
+      .filter((e) => String(e.userId) === String(userId))
+      .map((e) => ({
+        ref: e.ref,
+        courseSlug: e.courseSlug,
+        courseTitle: courses.find((c) => c.slug === e.courseSlug)?.title ?? e.courseSlug,
+        name: e.name,
+        email: e.email,
+        phone: e.phone,
+        cohort: e.cohort,
+        createdAt: e.createdAt,
+      }));
   }
   const { rows } = await pool.query(
     `SELECT e.ref, e.course_slug, e.name, e.email, e.phone, e.cohort, e.created_at, c.title AS course_title
      FROM enrollments e JOIN courses c ON c.slug = e.course_slug
-     WHERE lower(e.email) = $1 ORDER BY e.created_at DESC`,
-    [cleanEmail],
+     WHERE e.user_id = $1 ORDER BY e.created_at DESC`,
+    [userId],
   );
   return rows.map((r) => ({
     ref: r.ref, courseSlug: r.course_slug, courseTitle: r.course_title,
@@ -550,9 +729,11 @@ export async function deleteCourse(slug) {
     }
     return idx >= 0;
   }
-  await pool.query('DELETE FROM enrollments WHERE course_slug = $1', [slug]);
-  const { rowCount } = await pool.query('DELETE FROM courses WHERE slug = $1', [slug]);
-  return rowCount > 0;
+  return inTransaction(async (client) => {
+    await client.query('DELETE FROM enrollments WHERE course_slug = $1', [slug]);
+    const { rowCount } = await client.query('DELETE FROM courses WHERE slug = $1', [slug]);
+    return rowCount > 0;
+  });
 }
 
 // ---- admin CRUD: services ---------------------------------------------------------------
@@ -649,7 +830,14 @@ const mapLead = (r) => ({
 export async function listEnrollmentsAdmin() {
   if (!pool) {
     return [...memoryEnrollments].reverse().map((e) => ({
-      ...e, courseTitle: courses.find((c) => c.slug === e.courseSlug)?.title ?? e.courseSlug,
+      ref: e.ref,
+      courseSlug: e.courseSlug,
+      courseTitle: courses.find((c) => c.slug === e.courseSlug)?.title ?? e.courseSlug,
+      name: e.name,
+      email: e.email,
+      phone: e.phone,
+      cohort: e.cohort,
+      createdAt: e.createdAt,
     }));
   }
   const { rows } = await pool.query(
@@ -745,14 +933,21 @@ export async function getOverview() {
     return {
       courses: courses.length, services: services.length, articles: articles.length,
       users: memoryUsers.length, enrollments: memoryEnrollments.length, leads: memoryLeads.length,
-      recentEnrollments: [...memoryEnrollments].reverse().slice(0, 5),
+      recentEnrollments: [...memoryEnrollments].reverse().slice(0, 5).map((e) => ({
+        ref: e.ref,
+        courseSlug: e.courseSlug,
+        courseTitle: courses.find((c) => c.slug === e.courseSlug)?.title ?? e.courseSlug,
+        name: e.name,
+        email: e.email,
+        cohort: e.cohort,
+        createdAt: e.createdAt,
+      })),
       recentLeads: [...memoryLeads].reverse().slice(0, 5).map(mapLead),
     };
   }
-  const count = async (table) => (await pool.query(`SELECT COUNT(*)::int AS n FROM ${table}`)).rows[0].n;
-  const [c, s, a, u, e, l] = await Promise.all([
-    count('courses'), count('services'), count('articles'), count('users'), count('enrollments'), count('leads'),
-  ]);
+  const [c, s, a, u, e, l] = await Promise.all(
+    COUNT_QUERIES.map(async (query) => (await pool.query(query)).rows[0].n),
+  );
   const recentEnrollments = (await pool.query(
     `SELECT e.ref, e.course_slug, e.name, e.email, e.cohort, e.created_at, c.title AS course_title
      FROM enrollments e LEFT JOIN courses c ON c.slug = e.course_slug ORDER BY e.created_at DESC LIMIT 5`,

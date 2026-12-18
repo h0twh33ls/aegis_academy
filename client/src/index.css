@@ -27,6 +27,7 @@
   }
 
   * { @apply border-zinc-800; }
+  :focus-visible { outline: 2px solid #ff817a; outline-offset: 3px; }
   html { scroll-behavior: auto; }
   body {
     @apply bg-background text-foreground font-sans antialiased overflow-x-hidden;
@@ -98,6 +99,15 @@
     89% { opacity: 0.9; transform: translate(4px, 2px); clip-path: inset(62% 0 4% 0); }
     91% { opacity: 0.9; transform: translate(-3px, -1px); clip-path: inset(28% 0 40% 0); }
     93% { opacity: 0; }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
   }
 }
 

@@ -35,9 +35,13 @@ export default function Navbar() {
   }, []);
 
   const onLogout = async () => {
-    await logout();
-    setOpen(false);
-    navigate('/');
+    try {
+      await logout();
+      setOpen(false);
+      navigate('/');
+    } catch (error) {
+      window.alert(error.message);
+    }
   };
 
   const initials = user?.name?.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();

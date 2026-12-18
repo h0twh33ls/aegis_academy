@@ -48,4 +48,9 @@ function Label({ className, children, htmlFor }) {
   );
 }
 
-export { Input, Textarea, NativeSelect, Label };
+function FieldError({ id, children }) {
+  if (!children) return null;
+  return <p id={id} className="text-sm text-red-300" role="alert">{children}</p>;
+}
+
+export { Input, Textarea, NativeSelect, Label, FieldError };

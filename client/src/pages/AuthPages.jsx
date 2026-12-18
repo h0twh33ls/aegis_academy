@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowRight, Check, Crosshair, Eye, EyeOff, KeyRound, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { Button } from '../components/ui/button.jsx';
-import { Input, Label } from '../components/ui/form-controls.jsx';
+import { FieldError, Input, Label } from '../components/ui/form-controls.jsx';
 import { Reveal } from '../components/motion.jsx';
 import { cn } from '../lib/utils.js';
 
@@ -38,10 +38,10 @@ function AuthShell({ title, subtitle, children, footer }) {
               </li>
             ))}
           </ul>
-          <div className="mt-10 flex gap-8 border-t border-zinc-900 pt-6 font-mono text-[10px] uppercase tracking-[0.2em] text-zinc-500">
-            <span><strong className="block font-display text-xl normal-case tracking-normal text-white">Live</strong> Catalogue</span>
-            <span><strong className="block font-display text-xl normal-case tracking-normal text-white">Real</strong> Enrolments</span>
-            <span><strong className="block font-display text-xl normal-case tracking-normal text-white">24×7</strong> Range access</span>
+          <div className="mt-10 grid grid-cols-3 gap-4 border-t border-zinc-900 pt-6 font-mono text-[10px] uppercase tracking-[0.2em] text-zinc-500">
+            <span><strong className="block font-display text-xl normal-case tracking-normal text-white">Course</strong> catalogue</span>
+            <span><strong className="block font-display text-xl normal-case tracking-normal text-white">Cohort</strong> enrolments</span>
+            <span><strong className="block font-display text-xl normal-case tracking-normal text-white">Secure</strong> sessions</span>
           </div>
         </Reveal>
 
@@ -65,7 +65,7 @@ function AuthShell({ title, subtitle, children, footer }) {
   );
 }
 
-function PasswordField({ id, label, value, onChange, autoComplete, placeholder }) {
+function PasswordField({ id, label, value, onChange, autoComplete, placeholder, error }) {
   const [show, setShow] = useState(false);
   return (
     <div className="grid gap-2">
@@ -79,6 +79,8 @@ function PasswordField({ id, label, value, onChange, autoComplete, placeholder }
           autoComplete={autoComplete}
           placeholder={placeholder}
           className="pr-11"
+          aria-invalid={Boolean(error)}
+          aria-describedby={`${id}-error`}
         />
         <button
           type="button"
@@ -89,6 +91,7 @@ function PasswordField({ id, label, value, onChange, autoComplete, placeholder }
           {show ? <EyeOff className="size-4.5" /> : <Eye className="size-4.5" />}
         </button>
       </div>
+      <FieldError id={`${id}-error`}>{error}</FieldError>
     </div>
   );
 }
@@ -107,19 +110,19 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [form, setForm] = useState({ email: '', password: '' });
-  const [state, setState] = useState({ busy: false, error: '' });
+  const [state, setState] = useState({ busy: false, error: '', fields: {} });
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   if (!loading && user) return <Navigate to={user.role === 'admin' ? '/admin' : '/dashboard'} replace />;
 
   const submit = async (e) => {
     e.preventDefault();
-    setState({ busy: true, error: '' });
+    setState({ busy: true, error: '', fields: {} });
     try {
       const u = await login(form.email.trim(), form.password);
       navigate(u?.role === 'admin' ? '/admin' : (location.state?.from || '/dashboard'), { replace: true });
     } catch (err) {
-      setState({ busy: false, error: err.message === 'Failed to fetch' ? 'Could not reach the server. Is the API running on port 4000?' : err.message });
+      setState({ busy: false, error: err.message === 'Failed to fetch' ? 'Could not reach the server. Is the API running on port 4000?' : err.message, fields: err.fields || {} });
     }
   };
 
@@ -132,9 +135,10 @@ export function LoginPage() {
       <form onSubmit={submit} className="grid gap-5">
         <div className="grid gap-2">
           <Label htmlFor="login-email">Email</Label>
-          <Input id="login-email" required type="email" value={form.email} onChange={set('email')} placeholder="you@example.com" autoComplete="email" />
+          <Input id="login-email" required type="email" value={form.email} onChange={set('email')} placeholder="you@example.com" autoComplete="email" aria-invalid={Boolean(state.fields.email)} aria-describedby="login-email-error" />
+          <FieldError id="login-email-error">{state.fields.email}</FieldError>
         </div>
-        <PasswordField id="login-password" label="Password" value={form.password} onChange={set('password')} autoComplete="current-password" placeholder="••••••••" />
+        <PasswordField id="login-password" label="Password" value={form.password} onChange={set('password')} autoComplete="current-password" placeholder="••••••••" error={state.fields.password} />
         {state.error && <p className="border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200" role="alert">{state.error}</p>}
         <Button type="submit" size="lg" className="w-full" disabled={state.busy}>
           <KeyRound /> {state.busy ? 'Authenticating…' : 'Authenticate'}
@@ -151,7 +155,7 @@ export function RegisterPage() {
   const { user, loading, register } = useAuth();
   const navigate = useNavigate();
   const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '' });
-  const [state, setState] = useState({ busy: false, error: '' });
+  const [state, setState] = useState({ busy: false, error: '', fields: {} });
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const strength = strengthOf(form.password);
 
@@ -160,15 +164,15 @@ export function RegisterPage() {
   const submit = async (e) => {
     e.preventDefault();
     if (form.password !== form.confirm) {
-      setState({ busy: false, error: 'Passwords do not match.' });
+      setState({ busy: false, error: 'Passwords do not match.', fields: {} });
       return;
     }
-    setState({ busy: true, error: '' });
+    setState({ busy: true, error: '', fields: {} });
     try {
       await register(form.name.trim(), form.email.trim(), form.password);
       navigate('/dashboard', { replace: true });
     } catch (err) {
-      setState({ busy: false, error: err.message === 'Failed to fetch' ? 'Could not reach the server. Is the API running on port 4000?' : err.message });
+      setState({ busy: false, error: err.message === 'Failed to fetch' ? 'Could not reach the server. Is the API running on port 4000?' : err.message, fields: err.fields || {} });
     }
   };
 
@@ -181,13 +185,15 @@ export function RegisterPage() {
       <form onSubmit={submit} className="grid gap-5">
         <div className="grid gap-2">
           <Label htmlFor="reg-name">Full name</Label>
-          <Input id="reg-name" required value={form.name} onChange={set('name')} placeholder="Ada Lovelace" autoComplete="name" />
+          <Input id="reg-name" required value={form.name} onChange={set('name')} placeholder="Ada Lovelace" autoComplete="name" aria-invalid={Boolean(state.fields.name)} aria-describedby="reg-name-error" />
+          <FieldError id="reg-name-error">{state.fields.name}</FieldError>
         </div>
         <div className="grid gap-2">
           <Label htmlFor="reg-email">Email</Label>
-          <Input id="reg-email" required type="email" value={form.email} onChange={set('email')} placeholder="you@example.com" autoComplete="email" />
+          <Input id="reg-email" required type="email" value={form.email} onChange={set('email')} placeholder="you@example.com" autoComplete="email" aria-invalid={Boolean(state.fields.email)} aria-describedby="reg-email-error" />
+          <FieldError id="reg-email-error">{state.fields.email}</FieldError>
         </div>
-        <PasswordField id="reg-password" label="Password (min. 8 characters)" value={form.password} onChange={set('password')} autoComplete="new-password" placeholder="Create a strong password" />
+        <PasswordField id="reg-password" label="Password (min. 8 characters)" value={form.password} onChange={set('password')} autoComplete="new-password" placeholder="Create a strong password" error={state.fields.password} />
         <div aria-hidden="true">
           <div className="flex gap-1.5">
             {[1, 2, 3, 4].map((i) => (

@@ -4,6 +4,7 @@ import { Crown, EyeOff, KeyRound, Radar, Route, Siren } from 'lucide-react';
 import { Reveal, SectionTag } from './motion.jsx';
 import { Badge } from './ui/badge.jsx';
 import { Button } from './ui/button.jsx';
+import SceneFallback from './SceneFallback.jsx';
 
 const Scene3D = lazy(() => import('./Scene3D.jsx'));
 
@@ -80,7 +81,7 @@ export default function RedTeamOps() {
 
           <Reveal delay={0.1} y={16} className="relative h-[340px] lg:h-[520px]">
             <div className="hud-corner relative h-full border border-zinc-800 bg-black/60">
-              <Suspense fallback={null}>
+              <Suspense fallback={<SceneFallback className="h-full w-full" />}>
                 <Scene3D variant="core" className="h-full w-full" />
               </Suspense>
               <span className="absolute left-3 top-3 font-mono text-[9px] font-bold uppercase tracking-[0.26em] text-red-400">● Adv. simulation core</span>

@@ -8,7 +8,7 @@ import { fetchCourses, submitEnrollment, inr } from '../lib/api.js';
 import { levels } from '../data/catalog.js';
 import { Badge } from './ui/badge.jsx';
 import { Button } from './ui/button.jsx';
-import { Input, Label, NativeSelect } from './ui/form-controls.jsx';
+import { FieldError, Input, Label, NativeSelect } from './ui/form-controls.jsx';
 import { Tabs, TabsList, TabsTrigger } from './ui/tabs.jsx';
 import { Reveal, SectionTag, Stagger, StaggerItem } from './motion.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -51,9 +51,9 @@ function CourseModal({ course, onClose }) {
     setState({ status: 'busy', error: '', ref: '' });
     try {
       const { ref } = await submitEnrollment({ courseSlug: course.slug, ...form });
-      setState({ status: 'done', error: '', ref });
+      setState({ status: 'done', error: '', fields: {}, ref });
     } catch (err) {
-      setState({ status: 'error', error: err.message || 'Could not submit. Please try again.', ref: '' });
+      setState({ status: 'error', error: err.message || 'Could not submit. Please try again.', fields: err.fields || {}, ref: '' });
     }
   }
 
@@ -148,13 +148,14 @@ function CourseModal({ course, onClose }) {
               </div>
             ) : (
               <div className="mt-5 grid gap-4">
-                <div className="grid gap-2"><Label htmlFor="en-name">Full name</Label><Input id="en-name" required value={form.name} onChange={set('name')} placeholder="Ada Lovelace" autoComplete="name" /></div>
-                <div className="grid gap-2"><Label htmlFor="en-email">Email</Label><Input id="en-email" required type="email" value={form.email} onChange={set('email')} placeholder="you@example.com" autoComplete="email" /></div>
-                <div className="grid gap-2"><Label htmlFor="en-phone">Phone <span className="normal-case text-zinc-600">(optional)</span></Label><Input id="en-phone" value={form.phone} onChange={set('phone')} placeholder="+91 …" autoComplete="tel" /></div>
+                <div className="grid gap-2"><Label htmlFor="en-name">Full name</Label><Input id="en-name" required value={form.name} onChange={set('name')} placeholder="Ada Lovelace" autoComplete="name" aria-invalid={Boolean(state.fields?.name)} aria-describedby="en-name-error" /><FieldError id="en-name-error">{state.fields?.name}</FieldError></div>
+                <div className="grid gap-2"><Label htmlFor="en-email">Email</Label><Input id="en-email" required type="email" value={form.email} onChange={set('email')} placeholder="you@example.com" autoComplete="email" aria-invalid={Boolean(state.fields?.email)} aria-describedby="en-email-error" /><FieldError id="en-email-error">{state.fields?.email}</FieldError></div>
+                <div className="grid gap-2"><Label htmlFor="en-phone">Phone <span className="normal-case text-zinc-600">(optional)</span></Label><Input id="en-phone" value={form.phone} onChange={set('phone')} placeholder="+91 …" autoComplete="tel" aria-invalid={Boolean(state.fields?.phone)} aria-describedby="en-phone-error" /><FieldError id="en-phone-error">{state.fields?.phone}</FieldError></div>
                 <div className="grid gap-2"><Label htmlFor="en-cohort">Cohort</Label>
-                  <NativeSelect id="en-cohort" value={form.cohort} onChange={set('cohort')}>
+                  <NativeSelect id="en-cohort" value={form.cohort} onChange={set('cohort')} aria-invalid={Boolean(state.fields?.cohort)} aria-describedby="en-cohort-error">
                     {COHORTS.map((c) => <option key={c}>{c}</option>)}
                   </NativeSelect>
+                  <FieldError id="en-cohort-error">{state.fields?.cohort}</FieldError>
                 </div>
                 {state.status === 'error' && <p className="border border-red-500/40 bg-red-500/10 px-3 py-2.5 text-sm text-red-200" role="alert">{state.error}</p>}
                 <Button type="submit" className="w-full" disabled={state.status === 'busy'}>
