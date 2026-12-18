@@ -8,7 +8,7 @@ folder structure, data flow, authentication, and key components.
 A two-tier app:
 
 - **`client/`** — React 18 SPA (Vite). Marketing site + public catalogue +
-  auth pages + user dashboard + a standalone admin console.
+  auth pages + user dashboard + an analytics-led admin workspace.
 - **`server/`** — Express 4 API. All data lives here; the client has
   **zero bundled content** (no mocks, no fallbacks).
 - **`api/index.js`** — thin Vercel serverless wrapper that re-exports the
@@ -59,7 +59,8 @@ Browser ──► Vite dev server (:5173) ──/api proxy──► Express (:40
 │       │   ├── CoursePage.jsx      /courses/:slug detail
 │       │   ├── AuthPages.jsx       /login, /register
 │       │   ├── DashboardPage.jsx   /dashboard (protected, enrolments)
-│       │   └── AdminPage.jsx       /admin standalone CRUD console
+│       │   ├── AdminPage.jsx       /admin responsive admin workspace and section navigation
+│       │   ├── AdminOverview.jsx   live operational metrics, trends, lead pipeline and activity
 │       ├── context/AuthContext.jsx cookie session state (login/logout/me)
 │       ├── lib/api.js              fetch client: reads, writes, admin CRUD
 │       ├── lib/utils.js            cn(), navigateTo(), aegisEvent()

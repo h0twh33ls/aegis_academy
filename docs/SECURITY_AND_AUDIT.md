@@ -51,7 +51,7 @@ Schema initialization adds `last_activity_at` and nullable `enrollments.user_id`
 
 ## Verification
 
-The implementation was validated with focused auth and database tests, client/server linting, a production client build, dependency audit, and a local API smoke test covering health/security headers, strict query rejection, registration, password change, and invalidation of the other session and old password. The Three.js chunk-size warning noted above is an optimization follow-up, not a build failure.
+The implementation was validated with focused auth, database, and API checks during development, plus client/server linting, a production client build, dependency audit, and local API smoke tests. Per repository request, the temporary test files were removed; no automated test suite is retained. The Three.js chunk-size warning noted above is an optimization follow-up, not a build failure.
 
 ## Operational follow-ups
 

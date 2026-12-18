@@ -928,11 +928,77 @@ export async function deleteLead(id) {
   return rowCount > 0;
 }
 
+const LEAD_STATUSES = ['new', 'contacted', 'qualified', 'closed'];
+const OVERVIEW_MONTHS = 12;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function monthKey(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function recentMonthKeys(now = new Date()) {
+  return Array.from({ length: OVERVIEW_MONTHS }, (_, index) => {
+    const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - OVERVIEW_MONTHS + index + 1, 1));
+    return monthKey(date);
+  });
+}
+
+function countRecentPeriods(items, now = Date.now()) {
+  return items.reduce((counts, item) => {
+    const createdAt = new Date(item.createdAt).getTime();
+    if (!Number.isFinite(createdAt)) return counts;
+    if (createdAt >= now - 30 * DAY_MS) counts.last30Days += 1;
+    else if (createdAt >= now - 60 * DAY_MS) counts.previous30Days += 1;
+    return counts;
+  }, { last30Days: 0, previous30Days: 0 });
+}
+
 export async function getOverview() {
   if (!pool) {
+    const months = recentMonthKeys();
+    const countByMonth = (items, month) => items.filter((item) => monthKey(item.createdAt) === month).length;
+    const enrollmentCounts = new Map();
+    for (const enrollment of memoryEnrollments) {
+      enrollmentCounts.set(enrollment.courseSlug, (enrollmentCounts.get(enrollment.courseSlug) || 0) + 1);
+    }
+    const trackCounts = new Map();
+    for (const course of courses) {
+      trackCounts.set(course.track, (trackCounts.get(course.track) || 0) + 1);
+    }
+    const interestCounts = new Map();
+    for (const lead of memoryLeads) {
+      interestCounts.set(lead.interest, (interestCounts.get(lead.interest) || 0) + 1);
+    }
+
     return {
       courses: courses.length, services: services.length, articles: articles.length,
       users: memoryUsers.length, enrollments: memoryEnrollments.length, leads: memoryLeads.length,
+      periods: {
+        enrollments: countRecentPeriods(memoryEnrollments),
+        leads: countRecentPeriods(memoryLeads),
+        users: countRecentPeriods(memoryUsers),
+      },
+      monthlyActivity: months.map((month) => ({
+        month,
+        enrollments: countByMonth(memoryEnrollments, month),
+        leads: countByMonth(memoryLeads, month),
+        users: countByMonth(memoryUsers, month),
+      })),
+      leadPipeline: LEAD_STATUSES.map((status) => ({
+        status,
+        count: memoryLeads.filter((lead) => lead.status === status).length,
+      })),
+      leadInterests: [...interestCounts].map(([interest, count]) => ({ interest, count }))
+        .sort((a, b) => b.count - a.count || a.interest.localeCompare(b.interest)).slice(0, 6),
+      topCourses: [...enrollmentCounts].map(([slug, count]) => ({
+        slug,
+        title: courses.find((course) => course.slug === slug)?.title || slug,
+        count,
+      })).sort((a, b) => b.count - a.count || a.title.localeCompare(b.title)).slice(0, 6),
+      courseTracks: [...trackCounts].map(([track, count]) => ({ track, count }))
+        .sort((a, b) => b.count - a.count || a.track.localeCompare(b.track)).slice(0, 6),
       recentEnrollments: [...memoryEnrollments].reverse().slice(0, 5).map((e) => ({
         ref: e.ref,
         courseSlug: e.courseSlug,
@@ -945,16 +1011,93 @@ export async function getOverview() {
       recentLeads: [...memoryLeads].reverse().slice(0, 5).map(mapLead),
     };
   }
-  const [c, s, a, u, e, l] = await Promise.all(
-    COUNT_QUERIES.map(async (query) => (await pool.query(query)).rows[0].n),
-  );
-  const recentEnrollments = (await pool.query(
-    `SELECT e.ref, e.course_slug, e.name, e.email, e.cohort, e.created_at, c.title AS course_title
-     FROM enrollments e LEFT JOIN courses c ON c.slug = e.course_slug ORDER BY e.created_at DESC LIMIT 5`,
-  )).rows.map((r) => ({
+
+  const [
+    totalsResult, monthlyResult, periodResult, pipelineResult, interestsResult,
+    coursesResult, tracksResult, enrollmentsResult, leadsResult,
+  ] = await Promise.all([
+    pool.query(`SELECT
+      (SELECT COUNT(*)::int FROM courses) AS courses,
+      (SELECT COUNT(*)::int FROM services) AS services,
+      (SELECT COUNT(*)::int FROM articles) AS articles,
+      (SELECT COUNT(*)::int FROM users) AS users,
+      (SELECT COUNT(*)::int FROM enrollments) AS enrollments,
+      (SELECT COUNT(*)::int FROM leads) AS leads`),
+    pool.query(`WITH months AS (
+      SELECT generate_series(
+        date_trunc('month', now()) - INTERVAL '11 months',
+        date_trunc('month', now()),
+        INTERVAL '1 month'
+      ) AS month
+    ), enrollment_activity AS (
+      SELECT date_trunc('month', created_at) AS month, COUNT(*)::int AS count
+      FROM enrollments
+      WHERE created_at >= date_trunc('month', now()) - INTERVAL '11 months'
+      GROUP BY 1
+    ), lead_activity AS (
+      SELECT date_trunc('month', created_at) AS month, COUNT(*)::int AS count
+      FROM leads
+      WHERE created_at >= date_trunc('month', now()) - INTERVAL '11 months'
+      GROUP BY 1
+    ), user_activity AS (
+      SELECT date_trunc('month', created_at) AS month, COUNT(*)::int AS count
+      FROM users
+      WHERE created_at >= date_trunc('month', now()) - INTERVAL '11 months'
+      GROUP BY 1
+    )
+    SELECT to_char(months.month, 'YYYY-MM') AS month,
+      COALESCE(enrollment_activity.count, 0)::int AS enrollments,
+      COALESCE(lead_activity.count, 0)::int AS leads,
+      COALESCE(user_activity.count, 0)::int AS users
+    FROM months
+    LEFT JOIN enrollment_activity USING (month)
+    LEFT JOIN lead_activity USING (month)
+    LEFT JOIN user_activity USING (month)
+    ORDER BY months.month`),
+    pool.query(`SELECT
+      (SELECT COUNT(*)::int FROM enrollments WHERE created_at >= now() - INTERVAL '30 days') AS enrollments_current,
+      (SELECT COUNT(*)::int FROM enrollments WHERE created_at >= now() - INTERVAL '60 days' AND created_at < now() - INTERVAL '30 days') AS enrollments_previous,
+      (SELECT COUNT(*)::int FROM leads WHERE created_at >= now() - INTERVAL '30 days') AS leads_current,
+      (SELECT COUNT(*)::int FROM leads WHERE created_at >= now() - INTERVAL '60 days' AND created_at < now() - INTERVAL '30 days') AS leads_previous,
+      (SELECT COUNT(*)::int FROM users WHERE created_at >= now() - INTERVAL '30 days') AS users_current,
+      (SELECT COUNT(*)::int FROM users WHERE created_at >= now() - INTERVAL '60 days' AND created_at < now() - INTERVAL '30 days') AS users_previous`),
+    pool.query('SELECT status, COUNT(*)::int AS count FROM leads GROUP BY status'),
+    pool.query('SELECT interest, COUNT(*)::int AS count FROM leads GROUP BY interest ORDER BY count DESC, interest ASC LIMIT 6'),
+    pool.query(`SELECT e.course_slug AS slug, COALESCE(c.title, e.course_slug) AS title,
+      COUNT(*)::int AS count
+      FROM enrollments e LEFT JOIN courses c ON c.slug = e.course_slug
+      GROUP BY e.course_slug, c.title
+      ORDER BY count DESC, title ASC LIMIT 6`),
+    pool.query('SELECT track, COUNT(*)::int AS count FROM courses GROUP BY track ORDER BY count DESC, track ASC LIMIT 6'),
+    pool.query(`SELECT e.ref, e.course_slug, e.name, e.email, e.cohort, e.created_at, c.title AS course_title
+      FROM enrollments e LEFT JOIN courses c ON c.slug = e.course_slug
+      ORDER BY e.created_at DESC LIMIT 5`),
+    pool.query('SELECT * FROM leads ORDER BY created_at DESC LIMIT 5'),
+  ]);
+  const totals = totalsResult.rows[0];
+  const periods = periodResult.rows[0];
+  const leadPipeline = LEAD_STATUSES.map((status) => ({
+    status,
+    count: pipelineResult.rows.find((row) => row.status === status)?.count || 0,
+  }));
+  const recentEnrollments = enrollmentsResult.rows.map((r) => ({
     ref: r.ref, courseSlug: r.course_slug, courseTitle: r.course_title || r.course_slug,
     name: r.name, email: r.email, cohort: r.cohort, createdAt: r.created_at,
   }));
-  const recentLeads = (await pool.query('SELECT * FROM leads ORDER BY created_at DESC LIMIT 5')).rows.map(mapLead);
-  return { courses: c, services: s, articles: a, users: u, enrollments: e, leads: l, recentEnrollments, recentLeads };
+  const recentLeads = leadsResult.rows.map(mapLead);
+  return {
+    ...totals,
+    periods: {
+      enrollments: { last30Days: periods.enrollments_current, previous30Days: periods.enrollments_previous },
+      leads: { last30Days: periods.leads_current, previous30Days: periods.leads_previous },
+      users: { last30Days: periods.users_current, previous30Days: periods.users_previous },
+    },
+    monthlyActivity: monthlyResult.rows,
+    leadPipeline,
+    leadInterests: interestsResult.rows,
+    topCourses: coursesResult.rows,
+    courseTracks: tracksResult.rows,
+    recentEnrollments,
+    recentLeads,
+  };
 }

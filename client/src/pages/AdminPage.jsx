@@ -11,6 +11,7 @@ import { Button } from '../components/ui/button.jsx';
 import { Input, Label, NativeSelect, Textarea } from '../components/ui/form-controls.jsx';
 import { cn } from '../lib/utils.js';
 import Skeleton from '../components/ui/skeleton.jsx';
+import AdminOverview from './AdminOverview.jsx';
 
 // ---------------------------------------------------------------------------
 // Shared primitives
@@ -134,79 +135,8 @@ function SectionHeader({ title, subtitle, onNew }) {
 // Overview
 // ---------------------------------------------------------------------------
 
-function OverviewSection() {
-  const [data, setData] = useState(null);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    api.adminOverview().then(setData).catch((e) => setError(e.message));
-  }, []);
-
-  if (error) return <ErrorNote error={error} />;
-  if (!data) return <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label="Loading overview" aria-busy="true">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-28" />)}</div>;
-
-  const cards = [
-    ['Courses', data.courses, BookOpen],
-    ['Services', data.services, Briefcase],
-    ['Articles', data.articles, FileText],
-    ['Users', data.users, Users],
-    ['Enrolments', data.enrollments, Inbox],
-    ['Leads', data.leads, LayoutDashboard],
-  ];
-
-  return (
-    <div className="grid gap-6">
-      <div className="grid gap-px border border-zinc-800 bg-zinc-800 sm:grid-cols-2 xl:grid-cols-3">
-        {cards.map(([label, value, Icon]) => (
-          <div key={label} className="bg-zinc-950 p-6">
-            <div className="flex items-center justify-between">
-              <p className="font-mono text-[10px] font-bold uppercase tracking-[0.22em] text-zinc-500">{label}</p>
-              <Icon className="size-4 text-red-500" />
-            </div>
-            <p className="mt-3 font-display text-4xl font-bold text-white">{value}</p>
-          </div>
-        ))}
-      </div>
-
-      <div className="grid gap-px border border-zinc-800 bg-zinc-800 lg:grid-cols-2">
-        <div className="bg-zinc-950 p-6">
-          <h3 className="font-display text-lg font-bold uppercase text-white">Recent enrolments</h3>
-          <ul className="mt-4 grid gap-2">
-            {(data.recentEnrollments || []).length === 0 && <li className="py-4 text-center font-mono text-[11px] uppercase tracking-[0.18em] text-zinc-600">No enrolments yet</li>}
-            {(data.recentEnrollments || []).map((e) => (
-              <li key={e.ref} className="flex items-center gap-3 border border-zinc-900 bg-zinc-950 px-4 py-3">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-zinc-100">{e.name} <span className="font-normal text-zinc-500">· {e.courseTitle || e.courseSlug}</span></p>
-                  <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-zinc-600">{e.email} · {fmtDate(e.createdAt)}</p>
-                </div>
-                <span className="font-mono text-[10px] text-zinc-500">{e.ref}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div className="bg-zinc-950 p-6">
-          <h3 className="font-display text-lg font-bold uppercase text-white">Recent leads</h3>
-          <ul className="mt-4 grid gap-2">
-            {(data.recentLeads || []).length === 0 && <li className="py-4 text-center font-mono text-[11px] uppercase tracking-[0.18em] text-zinc-600">No leads yet</li>}
-            {(data.recentLeads || []).map((l) => (
-              <li key={l.id} className="flex items-center gap-3 border border-zinc-900 bg-zinc-950 px-4 py-3">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-zinc-100">{l.name} <span className="font-normal text-zinc-500">· {l.interest}</span></p>
-                  <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-zinc-600">{l.email} · {fmtDate(l.createdAt)}</p>
-                </div>
-                <span className={cn('border px-2 py-0.5 font-mono text-[10px] font-bold uppercase',
-                  l.status === 'new' ? 'border-cyan-500/40 text-cyan-300' :
-                  l.status === 'qualified' ? 'border-emerald-500/40 text-emerald-300' :
-                  l.status === 'closed' ? 'border-zinc-600 text-zinc-400' : 'border-amber-500/40 text-amber-300')}>
-                  {l.status}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
-    </div>
-  );
+function OverviewSection({ onNavigate }) {
+  return <AdminOverview onNavigate={onNavigate} />;
 }
 
 // ---------------------------------------------------------------------------
@@ -1048,10 +978,48 @@ const SECTIONS = [
   ['settings', 'Settings', Pencil],
 ];
 
+function SectionNavigation({ activeSection, onSelect, vertical = false }) {
+  return (
+    <nav
+      className={vertical ? 'grid gap-1' : 'flex min-w-max gap-1 px-4 py-2'}
+      aria-label="Admin sections"
+    >
+      {SECTIONS.map(([key, label, Icon]) => {
+        const active = activeSection === key;
+        return (
+          <button
+            key={key}
+            type="button"
+            onClick={() => onSelect(key)}
+            aria-pressed={active}
+            className={vertical
+              ? cn(
+                'group flex h-10 items-center gap-3 rounded-lg px-3 text-left text-xs font-medium transition-colors',
+                active ? 'bg-red-400/[0.09] text-red-200' : 'text-zinc-500 hover:bg-white/[0.04] hover:text-zinc-200',
+              )
+              : cn(
+                'flex h-9 items-center gap-2 rounded-lg border px-3 text-[11px] font-medium transition-colors',
+                active ? 'border-white/[0.1] bg-white/[0.07] text-white' : 'border-transparent text-zinc-500 hover:bg-white/[0.04] hover:text-zinc-200',
+              )}
+          >
+            <Icon className={cn(
+              'size-4 shrink-0',
+              active ? 'text-red-300' : 'text-zinc-600 group-hover:text-zinc-300',
+            )} aria-hidden="true" />
+            {label}
+            {vertical && active && <span className="ml-auto size-1.5 rounded-full bg-red-300" />}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
 export default function AdminPage() {
   const { user, loading, logout } = useAuth();
   const navigate = useNavigate();
   const [section, setSection] = useState('overview');
+  const activeSection = SECTIONS.find(([key]) => key === section);
 
   if (loading) {
     return <main className="grid min-h-screen place-items-center bg-background"><p className="font-mono text-xs uppercase tracking-[0.24em] text-zinc-500">Verifying session<span className="ml-1 inline-block animate-blink">▊</span></p></main>;
@@ -1069,45 +1037,84 @@ export default function AdminPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <header className="sticky top-0 z-40 border-b border-zinc-800 bg-black/90 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-[1400px] items-center justify-between gap-4 px-4 md:px-8">
-          <div className="flex items-center gap-3">
-            <span className="font-impact text-lg tracking-[0.2em] text-white">AEGIS</span>
-            <span className="border border-red-500/50 bg-red-500/10 px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-[0.22em] text-red-300">Admin</span>
+    <div className="min-h-screen bg-[#07090d] text-zinc-100">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[248px] flex-col border-r border-white/[0.07] bg-[#090c11] xl:flex">
+        <Link to="/" className="flex h-[76px] items-center gap-3 border-b border-white/[0.06] px-5">
+          <span className="grid size-10 place-items-center rounded-xl border border-red-400/20 bg-red-400/[0.08] text-red-300">
+            <ShieldCheck className="size-5" aria-hidden="true" />
+          </span>
+          <span>
+            <span className="block font-display text-base font-semibold tracking-[0.12em] text-white">AEGIS</span>
+            <span className="mt-0.5 block font-mono text-[9px] uppercase tracking-[0.2em] text-zinc-600">Academy operations</span>
+          </span>
+        </Link>
+
+        <div className="mx-4 mt-5 rounded-xl border border-white/[0.07] bg-white/[0.02] p-3.5">
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-zinc-500">Workspace</span>
+            <span className="size-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
           </div>
-          <div className="flex items-center gap-2">
-            <span className="hidden font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-500 sm:block">{user.name}</span>
-            <Button asChild variant="ghost" size="sm"><Link to="/"><ArrowLeft /> Site</Link></Button>
-            <Button variant="outline" size="sm" onClick={onLogout}><LogOut /> Logout</Button>
+          <p className="mt-2 text-xs font-medium text-zinc-200">Administration</p>
+          <p className="mt-1 text-[10px] text-zinc-600">Content · enquiries · accounts</p>
+        </div>
+
+        <div className="px-4 pt-7">
+          <p className="mb-2 px-3 font-mono text-[9px] font-semibold uppercase tracking-[0.2em] text-zinc-600">Workspace</p>
+          <SectionNavigation activeSection={section} onSelect={setSection} vertical />
+        </div>
+
+        <div className="mt-auto border-t border-white/[0.06] p-4">
+          <div className="flex items-center gap-3">
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-white/[0.08] bg-white/[0.04] font-mono text-xs font-semibold text-zinc-300" aria-hidden="true">
+              {user.name.split(/\s+/).map((part) => part[0]).slice(0, 2).join('').toUpperCase()}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-xs font-medium text-zinc-200">{user.name}</span>
+              <span className="mt-0.5 block truncate text-[10px] text-zinc-600">Administrator</span>
+            </span>
+            <ShieldCheck className="size-4 text-emerald-400" aria-label="Administrator role" />
           </div>
         </div>
-        <nav className="mx-auto flex max-w-[1400px] gap-1 overflow-x-auto px-4 md:px-8" aria-label="Admin sections">
-          {SECTIONS.map(([key, label, Icon]) => (
-            <button
-              key={key}
-              onClick={() => setSection(key)}
-              className={cn(
-                'flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 font-mono text-[11px] font-bold uppercase tracking-[0.18em] transition-colors',
-                section === key ? 'border-primary text-white' : 'border-transparent text-zinc-500 hover:text-zinc-200',
-              )}
-            >
-              <Icon className="size-3.5" /> {label}
-            </button>
-          ))}
-        </nav>
-      </header>
+      </aside>
 
-      <main className="mx-auto max-w-[1400px] px-4 py-8 md:px-8">
-        {section === 'overview' && <OverviewSection />}
-        {section === 'courses' && <CoursesSection />}
-        {section === 'services' && <ServicesSection />}
-        {section === 'articles' && <ArticlesSection />}
-        {section === 'enrolments' && <EnrollmentsSection />}
-        {section === 'leads' && <LeadsSection />}
-        {section === 'users' && <UsersSection />}
-        {section === 'settings' && <SettingsSection />}
-      </main>
+      <div className="min-w-0 xl:pl-[248px]">
+        <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#090c11]/95 backdrop-blur-xl">
+          <div className="flex h-[68px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+            <div className="flex min-w-0 items-center gap-3">
+              <Link to="/" className="grid size-9 shrink-0 place-items-center rounded-lg border border-red-400/20 bg-red-400/[0.08] text-red-300 xl:hidden" aria-label="Aegis Academy home">
+                <ShieldCheck className="size-4" aria-hidden="true" />
+              </Link>
+              <div className="min-w-0">
+                <p className="hidden font-mono text-[9px] uppercase tracking-[0.18em] text-zinc-600 xl:block">Aegis Academy / Administration</p>
+                <p className="truncate text-sm font-semibold text-zinc-100">{activeSection?.[1] || 'Overview'}</p>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="hidden max-w-36 truncate text-xs text-zinc-500 md:block">{user.name}</span>
+              <Button asChild variant="ghost" size="sm" className="h-9 text-zinc-400 hover:text-white">
+                <Link to="/"><ArrowLeft /> <span className="hidden sm:inline">View site</span></Link>
+              </Button>
+              <Button variant="outline" size="sm" className="h-9 border-white/[0.1] bg-white/[0.02] text-zinc-300" onClick={onLogout}>
+                <LogOut /><span className="hidden sm:inline">Sign out</span>
+              </Button>
+            </div>
+          </div>
+          <div className="overflow-x-auto border-t border-white/[0.04] xl:hidden">
+            <SectionNavigation activeSection={section} onSelect={setSection} />
+          </div>
+        </header>
+
+        <main className="mx-auto max-w-[1680px] px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+          {section === 'overview' && <OverviewSection onNavigate={setSection} />}
+          {section === 'courses' && <CoursesSection />}
+          {section === 'services' && <ServicesSection />}
+          {section === 'articles' && <ArticlesSection />}
+          {section === 'enrolments' && <EnrollmentsSection />}
+          {section === 'leads' && <LeadsSection />}
+          {section === 'users' && <UsersSection />}
+          {section === 'settings' && <SettingsSection />}
+        </main>
+      </div>
     </div>
   );
 }
