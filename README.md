@@ -34,13 +34,14 @@ npm run dev           # server on :4000 + client on :5173 (concurrently)
 Prefer two terminals? `npm run dev:server` and `npm run dev:client`.
 
 > The client talks to the API via Vite’s `/api` proxy ( → `localhost:4000`).
-> Catalogue reads fall back to bundled data if the API is down; form submissions always
-> go to the API and surface real errors instead of faking success.
+> All catalogue data comes from the API — there is no bundled/mock content.
+> Form submissions surface real errors instead of faking success.
 
 ## Database — Neon (recommended) or local Postgres
 
-Tables (`courses`, `services`, `enrollments`, `leads`) are **created and seeded automatically**
-on server start. You never run migrations by hand.
+Tables (`courses`, `services`, `articles`, `enrollments`, `leads`, `users`,
+`sessions`, `settings`) are **created automatically** on server start. There is no
+seed data — the catalogue starts empty and is populated via the admin dashboard.
 
 ### Option A — Neon PostgreSQL
 
@@ -77,11 +78,31 @@ Optional one-off seeding: `npm run seed`.
 | `GET /api/stats` | Catalogue + enrolment/lead counts |
 | `GET /api/articles?category=&search=` | Research articles (featured flag honoured) |
 | `GET /api/articles/:slug` | Single article with full body |
-| `POST /api/auth/register` | `{ name, email, password }` → `{ token, user }` (scrypt-hashed) |
-| `POST /api/auth/login` | `{ email, password }` → `{ token, user }` (demo: `demo@aegis.lab` / `DemoPass123!`) |
-| `GET /api/auth/me` | Bearer-token → current user |
-| `POST /api/auth/logout` | Revoke session token |
-| `GET /api/me/enrollments` | Bearer-token → the signed-in user's enrolments (dashboard) |
+| `POST /api/auth/register` | `{ name, email, password }` → `{ user, csrfToken }` + session cookie |
+| `POST /api/auth/login` | `{ email, password }` → `{ user, csrfToken }` + session cookie |
+| `GET /api/auth/me` | Session cookie → current user + CSRF token |
+| `POST /api/auth/logout` | Revoke session |
+| `GET /api/me/enrollments` | Session → the signed-in user's enrolments (dashboard) |
+
+### Admin dashboard (`/admin`)
+
+There are **no seeded accounts**. Create `server/.env` and set the admin bootstrap
+credentials — the admin is created automatically on startup:
+
+```bash
+ADMIN_NAME="Aegis Administrator"
+ADMIN_EMAIL=admin@yourdomain.com
+ADMIN_PASSWORD=a-long-random-password
+```
+
+Sign in at `/login` — admins are redirected to `/admin`, a standalone console
+(no site chrome) with full CRUD over **courses, services, articles, enrolments,
+leads, users and site settings** (hero stats, announcement, testimonials, FAQs,
+contact email — all rendered live on the public site).
+
+All `/api/admin/*` mutations require the admin role **and** a CSRF token
+(`x-csrf-token` header, issued at login). The last admin cannot be demoted or
+deleted.
 
 Validation: names/emails/interests are checked server-side; bad input returns
 `400 { ok:false, error }`.
@@ -101,9 +122,10 @@ client/                 React + Vite + Tailwind + shadcn/ui + Framer Motion + Th
     Contact.jsx  Footer.jsx   motion.jsx (reveals, stagger, counters)
   src/pages/            HomePage · ArticlesPage (/research) · ArticlePage (/articles/:slug)
     AuthPages.jsx       LoginPage / RegisterPage · DashboardPage (protected, shows enrolments)
-  src/context/AuthContext.jsx  session token (localStorage) + /api/auth/me validation
-  src/lib/api.js        API client (+ retry, offline catalogue fallback)
-  src/data/fallback.js  bundled catalogue (first paint / API-down)
+    AdminPage.jsx       AdminPage (/admin — standalone CRUD console)
+  src/context/AuthContext.jsx  cookie session + CSRF token
+  src/lib/api.js        API client (+ retry, admin CRUD helpers)
+  src/data/catalog.js   UI filter constants (levels, article categories, lead enums)
 server/
   src/index.js          Express app & routes
   src/db.js             Postgres (Neon/local) or in-memory data layer + auto-seed
@@ -116,7 +138,7 @@ docker-compose.yml      local Postgres for testing
 
 - Build the client: `npm run build` → deploy `client/dist` anywhere static; point
   `VITE_API_BASE` (build-time) at your API origin, or keep the `/api` proxy in your host config.
-- Deploy `server/` on any Node host with `DATABASE_URL` set to your **Neon** connection string
-  and `PORT` provided by the platform. Auto-seeding runs on boot.
-- Replace the placeholder contact email (`hello@aegis-institute.example`) and the seed
-  prices/ratings in `server/src/seedData.js` with your real offering.
+- Deploy `server/` on any Node host with `DATABASE_URL` set to your **Neon** connection string,
+  `PORT` provided by the platform, and `ADMIN_EMAIL`/`ADMIN_PASSWORD` for the admin account.
+  Schema is created automatically on boot; there is no seed data — all content is
+  created through the admin dashboard.

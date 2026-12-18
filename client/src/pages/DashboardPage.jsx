@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { ArrowRight, Bookmark, CalendarDays, GraduationCap, LogOut, Mail, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Bookmark, CalendarDays, GraduationCap, LayoutDashboard, LogOut, Mail, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { fetchMyEnrollments } from '../lib/api.js';
 import { loadBookmarks, formatDate } from '../components/Research.jsx';
@@ -8,19 +8,19 @@ import { Button } from '../components/ui/button.jsx';
 import { Reveal } from '../components/motion.jsx';
 
 export default function DashboardPage() {
-  const { user, token, loading, logout } = useAuth();
+  const { user, loading, logout } = useAuth();
   const navigate = useNavigate();
   const [enrollments, setEnrollments] = useState([]);
   const [state, setState] = useState({ loading: true, error: '' });
 
   useEffect(() => {
-    if (!token) return undefined;
+    if (loading || !user) return undefined;
     let alive = true;
-    fetchMyEnrollments(token)
+    fetchMyEnrollments()
       .then(({ data }) => { if (alive) { setEnrollments(data); setState({ loading: false, error: '' }); } })
       .catch(() => { if (alive) setState({ loading: false, error: 'Could not load your enrolments. Is the API running?' }); });
     return () => { alive = false; };
-  }, [token]);
+  }, [user, loading]);
 
   if (loading) {
     return <main className="pb-28 pt-40"><p className="text-center font-mono text-xs uppercase tracking-[0.24em] text-zinc-500">Verifying session<span className="ml-1 inline-block animate-blink">▊</span></p></main>;
@@ -54,6 +54,9 @@ export default function DashboardPage() {
             <span className="flex items-center gap-2 border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-300">
               <ShieldCheck className="size-4" /> Account active
             </span>
+            {user.role === 'admin' && (
+              <Button asChild><Link to="/admin"><LayoutDashboard /> Admin panel</Link></Button>
+            )}
             <Button variant="outline" onClick={onLogout}><LogOut /> Log out</Button>
           </div>
         </Reveal>

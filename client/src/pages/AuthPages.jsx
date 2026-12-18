@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowRight, Check, Crosshair, Eye, EyeOff, FlaskConical, KeyRound, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Check, Crosshair, Eye, EyeOff, KeyRound, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { Button } from '../components/ui/button.jsx';
 import { Input, Label } from '../components/ui/form-controls.jsx';
@@ -8,9 +8,8 @@ import { Reveal } from '../components/motion.jsx';
 import { cn } from '../lib/utils.js';
 
 const PERKS = [
-  'Personal cyber-range progress & certificates',
   'Enrolment history and cohort scheduling',
-  'Bookmarked research, synced to your account',
+  'Reserved seats tracked in your dashboard',
   'Priority access to red-team career cohorts',
 ];
 
@@ -40,8 +39,8 @@ function AuthShell({ title, subtitle, children, footer }) {
             ))}
           </ul>
           <div className="mt-10 flex gap-8 border-t border-zinc-900 pt-6 font-mono text-[10px] uppercase tracking-[0.2em] text-zinc-500">
-            <span><strong className="block font-display text-xl normal-case tracking-normal text-white">12,500+</strong> Operators</span>
-            <span><strong className="block font-display text-xl normal-case tracking-normal text-white">480+</strong> Engagements</span>
+            <span><strong className="block font-display text-xl normal-case tracking-normal text-white">Live</strong> Catalogue</span>
+            <span><strong className="block font-display text-xl normal-case tracking-normal text-white">Real</strong> Enrolments</span>
             <span><strong className="block font-display text-xl normal-case tracking-normal text-white">24×7</strong> Range access</span>
           </div>
         </Reveal>
@@ -111,20 +110,18 @@ export function LoginPage() {
   const [state, setState] = useState({ busy: false, error: '' });
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
-  if (!loading && user) return <Navigate to="/dashboard" replace />;
+  if (!loading && user) return <Navigate to={user.role === 'admin' ? '/admin' : '/dashboard'} replace />;
 
   const submit = async (e) => {
     e.preventDefault();
     setState({ busy: true, error: '' });
     try {
-      await login(form.email.trim(), form.password);
-      navigate(location.state?.from || '/dashboard', { replace: true });
+      const u = await login(form.email.trim(), form.password);
+      navigate(u?.role === 'admin' ? '/admin' : (location.state?.from || '/dashboard'), { replace: true });
     } catch (err) {
       setState({ busy: false, error: err.message === 'Failed to fetch' ? 'Could not reach the server. Is the API running on port 4000?' : err.message });
     }
   };
-
-  const fillDemo = () => setForm({ email: 'demo@aegis.lab', password: 'DemoPass123!' });
 
   return (
     <AuthShell
@@ -142,13 +139,6 @@ export function LoginPage() {
         <Button type="submit" size="lg" className="w-full" disabled={state.busy}>
           <KeyRound /> {state.busy ? 'Authenticating…' : 'Authenticate'}
         </Button>
-        <button
-          type="button"
-          onClick={fillDemo}
-          className="flex items-center justify-center gap-2 border border-dashed border-zinc-700 px-4 py-3 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-400 transition-colors hover:border-red-500 hover:text-white"
-        >
-          <FlaskConical className="size-4 text-red-400" /> Use demo lab account — demo@aegis.lab
-        </button>
         <p className="flex items-center justify-center gap-2 text-center font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-600">
           <ShieldCheck className="size-3.5 text-emerald-400" /> Passwords hashed with scrypt · server-side sessions
         </p>
@@ -165,7 +155,7 @@ export function RegisterPage() {
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const strength = strengthOf(form.password);
 
-  if (!loading && user) return <Navigate to="/dashboard" replace />;
+  if (!loading && user) return <Navigate to={user.role === 'admin' ? '/admin' : '/dashboard'} replace />;
 
   const submit = async (e) => {
     e.preventDefault();

@@ -82,8 +82,8 @@ export function validModules(value) {
   const list = Array.isArray(value) ? value : (() => {
     try { return JSON.parse(String(value ?? '[]')); } catch { throw new Error('"modules" must be valid JSON.'); }
   })();
-  if (!Array.isArray(list) || list.length < 1 || list.length > 12) {
-    throw new Error('"modules" must contain between 1 and 12 modules.');
+  if (!Array.isArray(list) || list.length > 12) {
+    throw new Error('"modules" must contain at most 12 modules.');
   }
   return list.map((m, i) => {
     const title = cleanStr(m?.title, 160);
@@ -101,7 +101,9 @@ export function validHeroStats(value) {
   const list = Array.isArray(value) ? value : (() => {
     try { return JSON.parse(String(value ?? '[]')); } catch { throw new Error('"heroStats" must be valid JSON.'); }
   })();
-  if (!Array.isArray(list) || list.length !== 4) throw new Error('"heroStats" must contain exactly 4 stats.');
+  if (!Array.isArray(list) || (list.length !== 0 && list.length !== 4)) {
+    throw new Error('"heroStats" must be empty or contain exactly 4 stats.');
+  }
   return list.map((s, i) => {
     const num = Number(s?.value);
     if (!Number.isInteger(num) || num < 0 || num > 999999) throw new Error(`Stat ${i + 1}: value must be a whole number.`);

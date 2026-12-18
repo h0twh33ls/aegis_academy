@@ -1,9 +1,11 @@
 import { motion } from 'framer-motion';
+import { useEffect, useState } from 'react';
 import { ArrowRight, Check, Quote } from 'lucide-react';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from './ui/accordion.jsx';
 import { Badge } from './ui/badge.jsx';
 import { Button } from './ui/button.jsx';
-import { Counter, Reveal, SectionTag, Stagger, StaggerItem } from './motion.jsx';
+import { Reveal, SectionTag, Stagger, StaggerItem } from './motion.jsx';
+import { fetchSettings } from '../lib/api.js';
 
 const PROCESS = [
   ['Scope & authorise', 'Rules of engagement, NDA and safe-harbour signed before a single packet flies.'],
@@ -40,21 +42,6 @@ export function Methodology() {
           ))}
         </Stagger>
 
-        <Reveal delay={0.1} className="mt-10">
-          <div className="hud-corner grid grid-cols-2 border border-zinc-800 bg-black/70 lg:grid-cols-4">
-            {[
-              { v: 12500, s: '+', l: 'Professionals trained' },
-              { v: 480, s: '+', l: 'Engagements delivered' },
-              { v: 97, s: '%', l: 'Clients return within a year' },
-              { v: 5, s: ' days', l: 'Report turnaround, guaranteed' },
-            ].map((c, i) => (
-              <div key={c.l} className={`px-6 py-7 text-center ${i > 0 ? 'border-zinc-800 max-lg:odd:border-l lg:border-l' : ''} ${i >= 2 ? 'max-lg:border-t max-lg:border-zinc-800' : ''}`}>
-                <p className="font-display text-3xl font-bold text-white md:text-4xl"><Counter to={c.v} suffix={c.s} /></p>
-                <p className="mt-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-500">{c.l}</p>
-              </div>
-            ))}
-          </div>
-        </Reveal>
       </div>
     </section>
   );
@@ -134,13 +121,14 @@ export function Pricing() {
   );
 }
 
-const QUOTES = [
-  ['Aegis found in three weeks what two prior pentests missed — an API flaw exposing customer PII. Their report got our board to fund the fix the same day.', 'CISO · Regional fintech, 4.2M customers'],
-  ['Their red team walked our domain in 41 minutes. The purple-team debrief rewired our detections — we have not been caught sleeping since.', 'Head of Infrastructure · Logistics group'],
-  ['I joined the SOC cohort anxious and under-qualified. Six months later I cleared the promotion board with my capstone as the centrepiece.', 'SOC Analyst · Academy alumna'],
-];
-
 export function Testimonials() {
+  const [quotes, setQuotes] = useState([]);
+  useEffect(() => {
+    fetchSettings().then((s) => {
+      if (Array.isArray(s.testimonials)) setQuotes(s.testimonials.filter((t) => t.quote));
+    });
+  }, []);
+  if (quotes.length === 0) return null;
   return (
     <section className="relative py-24 md:py-28" aria-label="Testimonials">
       <div className="container">
@@ -149,12 +137,12 @@ export function Testimonials() {
           <h2 className="font-display text-4xl font-bold uppercase tracking-tight text-white md:text-5xl">Proof, <span className="text-primary">not promises.</span></h2>
         </Reveal>
         <Stagger className="mt-12 grid gap-5 md:grid-cols-3" gap={0.1}>
-          {QUOTES.map(([quote, who]) => (
-            <StaggerItem key={who} className="h-full">
+          {quotes.map((t) => (
+            <StaggerItem key={t.author} className="h-full">
               <figure className="group flex h-full flex-col border border-zinc-800 bg-zinc-950 p-7 transition-colors hover:border-primary/50">
                 <Quote className="size-6 text-primary" fill="currentColor" aria-hidden="true" />
-                <blockquote className="mt-5 flex-1 text-[15px] leading-relaxed text-zinc-200">“{quote}”</blockquote>
-                <figcaption className="mt-6 border-t border-zinc-900 pt-4 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-500">{who}</figcaption>
+                <blockquote className="mt-5 flex-1 text-[15px] leading-relaxed text-zinc-200">“{t.quote}”</blockquote>
+                <figcaption className="mt-6 border-t border-zinc-900 pt-4 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-500">{t.author}</figcaption>
               </figure>
             </StaggerItem>
           ))}
@@ -164,15 +152,14 @@ export function Testimonials() {
   );
 }
 
-const FAQS = [
-  ['Will a red-team operation disrupt our production systems?', 'No. Every operation runs under signed rules of engagement with a named safety officer, emergency stop procedures and production-change windows. We prove impact with the minimum viable exploitation — we never exfiltrate real data or break services to make a point.'],
-  ['How is Aegis different from running an automated scanner?', 'Scanners find known signatures. Our operators chain manual exploitation, business-logic abuse and identity attacks the way real adversaries do — then validate every finding by actually reaching the asset. Roughly 98% of our criticals are confirmed exploitable, versus single digits for scanner-only output.'],
-  ['I’m new to cybersecurity. Where do I start?', 'Cybersecurity Foundations assumes zero background and gets you through networking, Linux and your first hardened lab in six weeks. From there, the Academy branches into ethical hacking, VAPT, blue team, cloud or GRC — each with live range labs and mentorship.'],
-  ['Do you train our internal team privately?', 'Yes. Corporate cohorts run on private range tenancy with your stack (your cloud, your IdP patterns) and an executive debrief. We also run purple-team exercises that pair our red operators with your SOC in the same room.'],
-  ['What does an engagement cost, really?', 'VAPT sprints start at ₹1.49L, full red-team operations at ₹4.9L, Academy seats at ₹24,999 — all fixed-scope after a free scoping call, ex-GST. No open-ended day rates, no surprise line items.'],
-];
-
 export function Faq() {
+  const [faqs, setFaqs] = useState([]);
+  useEffect(() => {
+    fetchSettings().then((s) => {
+      if (Array.isArray(s.faqs)) setFaqs(s.faqs.filter((f) => f.question && f.answer));
+    });
+  }, []);
+  if (faqs.length === 0) return null;
   return (
     <section id="faq" className="relative scroll-mt-28 border-t border-zinc-900 bg-[#050505] py-24 md:py-28">
       <div className="container grid gap-12 lg:grid-cols-[1fr_1.4fr]">
@@ -186,12 +173,12 @@ export function Faq() {
         </Reveal>
         <Reveal delay={0.1}>
           <Accordion type="single" collapsible defaultValue="faq-0">
-            {FAQS.map(([q, a], i) => (
-              <AccordionItem key={q} value={`faq-${i}`} className={i > 0 ? 'mt-3' : ''}>
+            {faqs.map((f, i) => (
+              <AccordionItem key={f.question} value={`faq-${i}`} className={i > 0 ? 'mt-3' : ''}>
                 <AccordionTrigger>
-                  <span><span className="mr-3 font-mono text-xs text-primary">Q{i + 1}</span>{q}</span>
+                  <span><span className="mr-3 font-mono text-xs text-primary">Q{i + 1}</span>{f.question}</span>
                 </AccordionTrigger>
-                <AccordionContent>{a}</AccordionContent>
+                <AccordionContent>{f.answer}</AccordionContent>
               </AccordionItem>
             ))}
           </Accordion>

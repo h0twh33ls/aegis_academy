@@ -4,15 +4,9 @@ import { Activity, ChevronDown, Crosshair, GraduationCap, Lock, ShieldAlert, Ter
 import { Button } from './ui/button.jsx';
 import { Badge } from './ui/badge.jsx';
 import { Counter, EASE } from './motion.jsx';
+import { fetchSettings } from '../lib/api.js';
 
 const Scene3D = lazy(() => import('./Scene3D.jsx'));
-
-const STATS = [
-  { value: 480, suffix: '+', label: 'Offensive engagements delivered' },
-  { value: 210, suffix: '+', label: 'Organisations hardened' },
-  { value: 98, suffix: '%', label: 'Criticals validated exploitable' },
-  { value: 12500, suffix: '+', label: 'Operators trained in the Academy' },
-];
 
 const line = (delay) => ({
   initial: { y: '110%' },
@@ -48,6 +42,15 @@ function FloatCard({ className, delay = 0, duration = 5, children }) {
 }
 
 export default function Hero() {
+  const [stats, setStats] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    fetchSettings().then((s) => {
+      if (alive && Array.isArray(s.heroStats) && s.heroStats.length === 4) setStats(s.heroStats);
+    });
+    return () => { alive = false; };
+  }, []);
+
   return (
     <section id="top" className="relative overflow-hidden pt-36 md:pt-44">
       {/* 3D layer — a single canvas: full-bleed & faint on mobile, right-weighted on desktop */}
@@ -162,7 +165,8 @@ export default function Hero() {
         <Crosshair className="absolute left-1/2 top-1/2 size-7 -translate-x-1/2 -translate-y-1/2 text-red-500" />
       </motion.div>
 
-      {/* stats strip */}
+      {/* stats strip — configured in Admin → Settings */}
+      {stats.length === 4 && (
       <motion.div
         initial={{ opacity: 0, y: 24 }}
         animate={{ opacity: 1, y: 0 }}
@@ -170,7 +174,7 @@ export default function Hero() {
         className="container relative mt-16 md:mt-24"
       >
         <dl className="hud-corner grid grid-cols-2 border border-zinc-800 bg-black/70 backdrop-blur-md lg:grid-cols-4">
-          {STATS.map((s, i) => (
+          {stats.map((s, i) => (
             <div key={s.label} className={`px-6 py-6 ${i > 0 ? 'border-zinc-800 max-lg:odd:border-l lg:border-l' : ''} ${i >= 2 ? 'max-lg:border-t max-lg:border-zinc-800' : ''}`}>
               <dt className="font-display text-3xl font-bold text-white md:text-4xl">
                 <Counter to={s.value} suffix={s.suffix} />
@@ -185,6 +189,7 @@ export default function Hero() {
           </motion.span>
         </div>
       </motion.div>
+      )}
     </section>
   );
 }

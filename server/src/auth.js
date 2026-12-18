@@ -29,18 +29,3 @@ export function hashToken(token) {
 }
 
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
-
-/** Seeded demo operator account (shown on the login page for quick testing). */
-export const DEMO_USER = { name: 'Demo Operator', email: 'demo@aegis.lab', password: 'DemoPass123!' };
-
-/**
- * Seeded administrator account. Override via ADMIN_EMAIL / ADMIN_PASSWORD env
- * vars in production; when the default password is detectably in use the
- * account is flagged mustChangePassword until it is rotated in the dashboard.
- */
-export const ADMIN_USER = {
-  name: process.env.ADMIN_NAME || 'Aegis Administrator',
-  email: (process.env.ADMIN_EMAIL || 'admin@aegis.lab').toLowerCase(),
-  password: process.env.ADMIN_PASSWORD || 'AegisAdmin#2026!',
-  fromEnv: Boolean(process.env.ADMIN_PASSWORD),
-};

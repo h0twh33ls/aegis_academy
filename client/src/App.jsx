@@ -15,6 +15,7 @@ import ArticlePage from './pages/ArticlePage.jsx';
 import CoursePage from './pages/CoursePage.jsx';
 import { LoginPage, RegisterPage } from './pages/AuthPages.jsx';
 import DashboardPage from './pages/DashboardPage.jsx';
+import AdminPage from './pages/AdminPage.jsx';
 
 function ScrollProgress() {
   const { scrollYProgress } = useScroll();
@@ -33,6 +34,12 @@ function Shell() {
   const finishBoot = useCallback(() => setBooted(true), []);
   const lenisRef = useRef(null);
   const location = useLocation();
+  const isAdminArea = location.pathname.startsWith('/admin');
+
+  // The admin console is a standalone, minimal surface — no site chrome.
+  useEffect(() => {
+    if (isAdminArea) setBooted(true);
+  }, [isAdminArea]);
 
   // Lock scroll behind the boot-sequence loader.
   useEffect(() => {
@@ -43,8 +50,9 @@ function Shell() {
     return () => { root.style.overflow = prev || ''; };
   }, [booted]);
 
-  // Lenis smooth scrolling + same-page anchor routing.
+  // Lenis smooth scrolling + same-page anchor routing (site only, not /admin).
   useEffect(() => {
+    if (isAdminArea) return undefined;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
     const lenis = new Lenis({ duration: 1.15, smoothWheel: true });
     lenisRef.current = lenis;
@@ -69,7 +77,7 @@ function Shell() {
       lenis.destroy();
       lenisRef.current = null;
     };
-  }, []);
+  }, [isAdminArea]);
 
   // Route changes: jump to top, or to the hashed section once boot finishes.
   useEffect(() => {
@@ -90,6 +98,17 @@ function Shell() {
     }, 60);
     return () => clearTimeout(timer);
   }, [location, booted]);
+
+  if (isAdminArea) {
+    return (
+      <div className="min-h-screen bg-background text-foreground">
+        <Routes>
+          <Route path="/admin" element={<AdminPage />} />
+          <Route path="*" element={<Navigate to="/admin" replace />} />
+        </Routes>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background text-foreground">

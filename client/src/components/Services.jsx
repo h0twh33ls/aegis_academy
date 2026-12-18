@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  ArrowRight, Bug, CalendarClock, Check, ClipboardList, CloudCog, Crosshair, FileCheck2,
-  FileSearch, RefreshCw, Radar, ShieldAlert, ShieldCheck, Target, Users, Zap,
+  ArrowRight, CalendarClock, Check, ClipboardList, Crosshair, FileSearch,
+  RefreshCw, ShieldCheck, Target, Users, Zap,
 } from 'lucide-react';
 import { fetchServices } from '../lib/api.js';
 import { Badge } from './ui/badge.jsx';
@@ -10,23 +10,11 @@ import { Button } from './ui/button.jsx';
 import { Reveal, SectionTag, EASE } from './motion.jsx';
 import { cn } from '../lib/utils.js';
 
-const ICONS = {
-  vapt: Crosshair,
-  'red-team': ShieldAlert,
-  'ethical-hacking': Bug,
-  'cloud-security': CloudCog,
-  'soc-blue-team': Radar,
-  'compliance-audit': FileCheck2,
-};
-
-const FALLBACK_FACTS = {
-  vapt: { timeline: '5–10 business days testing, report in 5 days', format: 'Fixed-scope web, API, mobile, cloud and network testing', standards: ['PTES', 'OWASP ASVS', 'CVSS v4'] },
-  'red-team': { timeline: '3–6 weeks delivery', format: 'Covert full-scope adversary simulation', standards: ['MITRE ATT&CK®', 'PTES'] },
-  'ethical-hacking': { timeline: '1–3 week sprints', format: 'External, internal, wireless and human-layer testing', standards: ['PTES', 'MITRE ATT&CK®'] },
-  'cloud-security': { timeline: '1–3 weeks by estate size', format: 'AWS / Azure / GCP architecture and DevSecOps review', standards: ['CIS Benchmarks', 'Well-Architected'] },
-  'soc-blue-team': { timeline: 'Assessment 2–4 weeks; retainers ongoing', format: 'SOC assessment, detection engineering, IR retainer', standards: ['MITRE ATT&CK®', 'NIST CSF'] },
-  'compliance-audit': { timeline: '4–10 weeks to audit-ready', format: 'ISO 27001, SOC 2, PCI DSS, HIPAA, DPDP readiness', standards: ['ISO 27001', 'SOC 2', 'PCI DSS v4'] },
-};
+/** Service glyph — admin-entered icon character, Crosshair fallback. */
+function ServiceIcon({ icon, className }) {
+  if (icon) return <span className={cn('inline-block leading-none text-red-400', className)} aria-hidden="true">{icon}</span>;
+  return <Crosshair className={cn('size-5 text-zinc-500', className)} strokeWidth={1.9} />;
+}
 
 const PRINCIPLES = [
   { icon: Target, title: 'Exploitation proven', text: 'No finding is reported on a scanner signature alone — if we claim it, we exploited it in your scoped environment.' },
@@ -63,12 +51,11 @@ export default function Services() {
   }, []);
 
   const selected = services.find((s) => s.slug === selectedSlug) || services[0];
-  const defaults = FALLBACK_FACTS[selected?.slug] || {};
   const details = selected?.details?.length ? selected.details : [selected?.description].filter(Boolean);
   const deliverables = selected?.deliverables?.length ? selected.deliverables : (selected?.points || []);
-  const standards = selected?.standards?.length ? selected.standards : (defaults.standards || []);
-  const timeline = selected?.timeline || defaults.timeline || 'Scoped per engagement';
-  const format = selected?.format || defaults.format || 'Fixed-scope engagement';
+  const standards = selected?.standards || [];
+  const timeline = selected?.timeline || 'Scoped per engagement';
+  const format = selected?.format || 'Fixed-scope engagement';
 
   return (
     <section id="services" className="relative scroll-mt-28 py-24 md:py-32">
@@ -129,7 +116,6 @@ export default function Services() {
               {/* selector */}
               <div className="flex overflow-x-auto bg-black lg:flex-col lg:overflow-visible" role="tablist" aria-label="Services">
                 {services.map((s, i) => {
-                  const Icon = ICONS[s.slug] || Crosshair;
                   const active = s.slug === selected?.slug;
                   return (
                     <button
@@ -145,7 +131,7 @@ export default function Services() {
                       {active && <span className="absolute inset-y-0 left-0 w-[3px] bg-red-600 shadow-[0_0_14px_hsl(var(--primary))]" aria-hidden="true" />}
                       <span className="flex items-center gap-3">
                         <span className={cn('font-mono text-[10px] font-bold', active ? 'text-red-400' : 'text-zinc-600')}>{String(i + 1).padStart(2, '0')}</span>
-                        <Icon className={cn('size-5', active ? 'text-red-400' : 'text-zinc-500 group-hover:text-zinc-300')} strokeWidth={1.9} />
+                        <ServiceIcon icon={s.icon} className={cn('size-5 shrink-0', active ? 'text-red-400' : 'text-zinc-500 group-hover:text-zinc-300')} />
                         <span className={cn('font-display text-base font-bold uppercase tracking-tight', active ? 'text-white' : 'text-zinc-300')}>{s.title}</span>
                       </span>
                       <span className="mt-1.5 block pl-9 font-mono text-[10px] uppercase tracking-[0.14em] text-zinc-500">{s.subtitle}</span>
@@ -171,7 +157,7 @@ export default function Services() {
                       <div className="flex flex-wrap items-start justify-between gap-4">
                         <div className="flex items-center gap-4">
                           <span className="clip-btn grid size-13 place-items-center border border-zinc-800 bg-zinc-900 p-3 text-red-400">
-                            {(() => { const Icon = ICONS[selected.slug] || Crosshair; return <Icon className="size-6" strokeWidth={1.8} />; })()}
+                            <ServiceIcon icon={selected.icon} className="size-6" />
                           </span>
                           <div>
                             <h3 className="font-display text-2xl font-bold uppercase tracking-tight text-white md:text-3xl">{selected.title}</h3>

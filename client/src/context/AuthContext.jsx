@@ -1,61 +1,57 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { fetchMe, loginUser, logoutUser, registerUser } from '../lib/api.js';
+import { fetchMe, loginUser, logoutUser, registerUser, setCsrfToken } from '../lib/api.js';
 
 const AuthContext = createContext(null);
-const TOKEN_KEY = 'aegis_token';
 const USER_KEY = 'aegis_user';
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
     try { return JSON.parse(localStorage.getItem(USER_KEY) || 'null'); } catch { return null; }
   });
-  const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY) || null);
-  const [loading, setLoading] = useState(Boolean(localStorage.getItem(TOKEN_KEY)));
+  const [loading, setLoading] = useState(true);
 
-  const persist = useCallback((nextToken, nextUser) => {
-    setToken(nextToken);
+  const persist = useCallback((nextUser, csrfToken) => {
     setUser(nextUser);
-    if (nextToken) {
-      localStorage.setItem(TOKEN_KEY, nextToken);
-      localStorage.setItem(USER_KEY, JSON.stringify(nextUser));
-    } else {
-      localStorage.removeItem(TOKEN_KEY);
-      localStorage.removeItem(USER_KEY);
-    }
+    setCsrfToken(csrfToken);
+    if (nextUser) localStorage.setItem(USER_KEY, JSON.stringify(nextUser));
+    else localStorage.removeItem(USER_KEY);
   }, []);
 
-  // Validate a stored token on cold load; clear it if the server rejects it.
+  // Validate the cookie session on cold load; clear it if the server rejects it.
   useEffect(() => {
-    if (!token) { setLoading(false); return undefined; }
     let alive = true;
-    fetchMe(token)
-      .then(({ user: me }) => { if (alive) { setUser(me); persist(token, me); } })
+    fetchMe()
+      .then((body) => {
+        if (!alive) return;
+        setCsrfToken(body.csrfToken);
+        setUser(body.user);
+        localStorage.setItem(USER_KEY, JSON.stringify(body.user));
+      })
       .catch(() => { if (alive) persist(null, null); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [persist]);
 
   const login = useCallback(async (email, password) => {
-    const { token: t, user: u } = await loginUser({ email, password });
-    persist(t, u);
-    return u;
+    const body = await loginUser({ email, password });
+    persist(body.user, body.csrfToken);
+    return body.user;
   }, [persist]);
 
   const register = useCallback(async (name, email, password) => {
-    const { token: t, user: u } = await registerUser({ name, email, password });
-    persist(t, u);
-    return u;
+    const body = await registerUser({ name, email, password });
+    persist(body.user, body.csrfToken);
+    return body.user;
   }, [persist]);
 
   const logout = useCallback(async () => {
-    try { if (token) await logoutUser(token); } catch { /* token may already be expired */ }
+    try { await logoutUser(); } catch { /* session may already be expired */ }
     persist(null, null);
-  }, [persist, token]);
+  }, [persist]);
 
   const value = useMemo(
-    () => ({ user, token, loading, login, register, logout }),
-    [user, token, loading, login, register, logout],
+    () => ({ user, loading, login, register, logout }),
+    [user, loading, login, register, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

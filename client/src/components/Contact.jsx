@@ -1,21 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowRight, CheckCircle2, FileKey2, Timer, UserCheck } from 'lucide-react';
-import { submitLead } from '../lib/api.js';
+import { fetchSettings, submitLead } from '../lib/api.js';
 import { Button } from './ui/button.jsx';
 import { Input, Label, NativeSelect, Textarea } from './ui/form-controls.jsx';
 import { Reveal, SectionTag } from './motion.jsx';
-
-const INTERESTS = [
-  ['vapt', 'VAPT — penetration testing'],
-  ['red-team', 'Red team operation'],
-  ['ethical-hacking', 'Ethical hacking engagement'],
-  ['cloud-security', 'Cloud security assessment'],
-  ['soc-blue-team', 'SOC / blue team / incident response'],
-  ['compliance-audit', 'Audit & compliance'],
-  ['academy', 'Academy courses'],
-  ['other', 'Something else'],
-];
+import { leadInterestOptions as INTERESTS } from '../data/catalog.js';
 
 const EMPTY = { name: '', email: '', company: '', interest: 'vapt', message: '' };
 
@@ -28,8 +18,13 @@ const ASSURANCES = [
 
 export default function Contact() {
   const [form, setForm] = useState(EMPTY);
+  const [contactEmail, setContactEmail] = useState('');
   const [state, setState] = useState({ status: 'idle', error: '', ref: '' });
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  useEffect(() => {
+    fetchSettings().then((s) => { if (s.contactEmail) setContactEmail(s.contactEmail); });
+  }, []);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -70,11 +65,13 @@ export default function Contact() {
               </li>
             ))}
           </ul>
-          <div className="mt-9 border-l-2 border-primary bg-zinc-950/70 py-4 pl-5">
-            <p className="font-mono text-[10px] font-bold uppercase tracking-[0.24em] text-zinc-500">Direct channel</p>
-            <a href="mailto:hello@aegis-institute.example" className="mt-1 block font-display text-lg font-bold text-white hover:text-red-400">hello@aegis-institute.example</a>
-            <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.16em] text-zinc-600">Admissions &amp; operations · Mon–Sat · 09:00–19:00 IST</p>
-          </div>
+          {contactEmail && (
+            <div className="mt-9 border-l-2 border-primary bg-zinc-950/70 py-4 pl-5">
+              <p className="font-mono text-[10px] font-bold uppercase tracking-[0.24em] text-zinc-500">Direct channel</p>
+              <a href={`mailto:${contactEmail}`} className="mt-1 block font-display text-lg font-bold text-white hover:text-red-400">{contactEmail}</a>
+              <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.16em] text-zinc-600">Admissions &amp; operations · Mon–Sat · 09:00–19:00 IST</p>
+            </div>
+          )}
         </Reveal>
 
         <Reveal delay={0.1}>

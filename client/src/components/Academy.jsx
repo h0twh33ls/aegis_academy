@@ -5,7 +5,7 @@ import {
   Award, CalendarDays, Check, CreditCard, Gamepad2, Layers, PlaySquare, Search, Star, Users, X,
 } from 'lucide-react';
 import { fetchCourses, submitEnrollment, inr } from '../lib/api.js';
-import { tracks, levels } from '../data/fallback.js';
+import { levels } from '../data/catalog.js';
 import { Badge } from './ui/badge.jsx';
 import { Button } from './ui/button.jsx';
 import { Input, Label, NativeSelect } from './ui/form-controls.jsx';
@@ -185,6 +185,19 @@ export default function Academy() {
   const [level, setLevel] = useState('All');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState(null);
+  const [trackOptions, setTrackOptions] = useState(['All']);
+
+  // Track filters are derived from the live catalogue so admin-created
+  // tracks always appear without code changes.
+  useEffect(() => {
+    let alive = true;
+    fetchCourses({}).then(({ courses: all }) => {
+      if (!alive) return;
+      const unique = [...new Set(all.map((c) => c.track).filter(Boolean))].sort();
+      setTrackOptions(['All', ...unique]);
+    });
+    return () => { alive = false; };
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -217,7 +230,7 @@ export default function Academy() {
           <div className="flex flex-col gap-4 border border-zinc-800 bg-zinc-950/70 p-4 md:flex-row md:items-center md:justify-between">
             <Tabs value={track} onValueChange={setTrack}>
               <TabsList aria-label="Filter by track">
-                {tracks.map((t) => <TabsTrigger key={t} value={t}>{t}</TabsTrigger>)}
+                {trackOptions.map((t) => <TabsTrigger key={t} value={t}>{t}</TabsTrigger>)}
               </TabsList>
             </Tabs>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end">

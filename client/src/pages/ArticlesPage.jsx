@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Bookmark, Search } from 'lucide-react';
 import { fetchArticles } from '../lib/api.js';
-import { articleCategories } from '../data/fallback.js';
+import { articleCategories } from '../data/catalog.js';
 import { ArticleCard, loadBookmarks } from '../components/Research.jsx';
 import { Input, Label } from '../components/ui/form-controls.jsx';
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs.jsx';

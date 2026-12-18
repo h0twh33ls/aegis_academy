@@ -8,8 +8,8 @@ import {
   deleteSession, getEnrollmentsByEmail, getSettings, upsertSettings, updateUserPassword,
   listUsers, updateUserRole, deleteUser, countAdmins,
   createCourse, updateCourse, deleteCourse, createService, updateService, deleteService,
-  createArticle, updateArticle, deleteArticle, listEnrollmentsAdmin, deleteEnrollment,
-  listLeadsAdmin, updateLeadStatus, deleteLead, getOverview,
+  createArticle, updateArticle, deleteArticle, listEnrollmentsAdmin, deleteEnrollment, updateEnrollment,
+  listLeadsAdmin, updateLead, deleteLead, getOverview,
 } from './db.js';
 import { hashPassword, verifyPassword, hashToken, SESSION_TTL_MS } from './auth.js';
 import {
@@ -111,6 +111,14 @@ app.get('/api/services', async (_req, res, next) => {
   try { res.json({ ok: true, data: await getServices() }); } catch (err) { next(err); }
 });
 
+app.get('/api/services/:slug', async (req, res, next) => {
+  try {
+    const service = (await getServices()).find((s) => s.slug === req.params.slug);
+    if (!service) return res.status(404).json({ ok: false, error: 'Service not found.' });
+    res.json({ ok: true, data: service });
+  } catch (err) { next(err); }
+});
+
 app.get('/api/courses', async (req, res, next) => {
   try {
     const data = await getCourses({
@@ -155,7 +163,7 @@ app.get('/api/settings', async (_req, res, next) => {
 // ---- public write (rate-limited) ----------------------------------------------------
 app.post('/api/enrollments', writeLimiter, async (req, res, next) => {
   try {
-    const courseSlug = reqSlug(req.body?.courseSlug);
+    const courseSlug = reqSlug(req.body, 'courseSlug');
     const name = reqString(req.body, 'name', 80);
     const email = reqString(req.body, 'email', 120).toLowerCase();
     if (!EMAIL_RE.test(email)) return res.status(400).json({ ok: false, error: 'Invalid email address.' });
@@ -215,7 +223,7 @@ function requireCsrf(req, res, next) {
   if (!session) return res.status(401).json({ ok: false, error: 'Session required for CSRF.' });
   const sent = getCsrfFromReq(req);
   const expected = session.csrfHash || '';
-  if (!sent || !expected || sent !== expected) {
+  if (!sent || !expected || hashToken(sent) !== expected) {
     return res.status(403).json({ ok: false, error: 'Invalid CSRF token.' });
   }
   next();
@@ -237,92 +245,7 @@ app.use(async (req, _res, next) => {
 });
 
 const INTERESTS = new Set(['vapt', 'red-team', 'ethical-hacking', 'cloud-security', 'soc-blue-team', 'compliance-audit', 'academy', 'other']);
-
-app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'aegis-api', database: dbMode, uptimeSeconds: Math.round(process.uptime()) });
-});
-
-app.get('/api/services', async (_req, res, next) => {
-  try { res.json({ ok: true, data: await getServices() }); } catch (err) { next(err); }
-});
-
-app.get('/api/services/:slug', async (req, res, next) => {
-  try {
-    const services = await getServices();
-    const service = services.find((s) => s.slug === req.params.slug);
-    if (!service) return res.status(404).json({ ok: false, error: 'Service not found.' });
-    res.json({ ok: true, data: service });
-  } catch (err) { next(err); }
-});
-
-app.get('/api/courses', async (req, res, next) => {
-  try {
-    const data = await getCourses({
-      track: cleanStr(req.query.track, 40),
-      level: cleanStr(req.query.level, 40),
-      search: cleanStr(req.query.search, 80),
-    });
-    res.json({ ok: true, count: data.length, data });
-  } catch (err) { next(err); }
-});
-
-app.get('/api/courses/:slug', async (req, res, next) => {
-  try {
-    const course = await getCourseBySlug(req.params.slug);
-    if (!course) return res.status(404).json({ ok: false, error: 'Course not found.' });
-    res.json({ ok: true, data: course });
-  } catch (err) { next(err); }
-});
-
-app.post('/api/enrollments', writeLimiter, async (req, res, next) => {
-  try {
-    const courseSlug = reqSlug(req.body?.courseSlug);
-    const name = reqString(req.body, 'name', 80);
-    const email = reqString(req.body, 'email', 120).toLowerCase();
-    if (!EMAIL_RE.test(email)) return res.status(400).json({ ok: false, error: 'Invalid email address.' });
-    const course = await getCourseBySlug(courseSlug);
-    if (!course) return res.status(400).json({ ok: false, error: 'Invalid course.' });
-    const { ref } = await createEnrollment({
-      courseSlug, name, email,
-      phone: optString(req.body, 'phone', 30),
-      cohort: optString(req.body, 'cohort', 60),
-    });
-    res.status(201).json({ ok: true, ref, course: courseSlug });
-  } catch (err) { next(err); }
-});
-
-app.post('/api/leads', writeLimiter, async (req, res, next) => {
-  try {
-    const name = reqString(req.body, 'name', 80);
-    const email = reqString(req.body, 'email', 120).toLowerCase();
-    if (!EMAIL_RE.test(email)) return res.status(400).json({ ok: false, error: 'Invalid email address.' });
-    const interest = reqEnum(req.body, 'interest', [...INTERESTS]);
-    const { ref } = await createLead({
-      name, email,
-      company: optString(req.body, 'company', 120),
-      interest, message: optString(req.body, 'message', 1000),
-    });
-    res.status(201).json({ ok: true, ref });
-  } catch (err) { next(err); }
-});
-
-app.get('/api/articles', async (req, res, next) => {
-  try {
-    const data = await getArticles({
-      category: cleanStr(req.query.category, 60),
-      search: cleanStr(req.query.search, 80),
-    });
-    res.json({ ok: true, count: data.length, data });
-  } catch (err) { next(err); }
-});
-
-app.get('/api/articles/:slug', async (req, res, next) => {
-  try {
-    const article = await getArticleBySlug(req.params.slug);
-    if (!article) return res.status(404).json({ ok: false, error: 'Article not found.' });
-    res.json({ ok: true, data: article });
-  } catch (err) { next(err); }
-});
+const ARTICLE_CATEGORIES = articleCategories.filter((c) => c !== 'All');
 
 // ---- auth routes (cookie session + CSRF) -------------------------------------------
 app.post('/api/auth/register', authLimiter, async (req, res, next) => {
@@ -420,12 +343,41 @@ app.get('/api/admin/settings', requireAdmin, async (_req, res, next) => {
 });
 
 app.patch('/api/admin/settings', requireAdmin, requireCsrf, async (req, res, next) => {
-  try { res.json({ ok: true, data: await upsertSettings(req.body) }); } catch (err) { next(err); }
+  try {
+    const patch = {};
+    if (req.body.contactEmail !== undefined) {
+      const email = cleanStr(req.body.contactEmail, 120).toLowerCase();
+      if (email && !EMAIL_RE.test(email)) throw new Error('"contactEmail" must be a valid email address.');
+      patch.contactEmail = email;
+    }
+    if (req.body.announcement !== undefined) patch.announcement = cleanStr(req.body.announcement, 300);
+    if (req.body.heroStats !== undefined) patch.heroStats = validHeroStats(req.body.heroStats);
+    if (req.body.testimonials !== undefined) patch.testimonials = validPairs(req.body.testimonials, 'testimonials');
+    if (req.body.faqs !== undefined) patch.faqs = validPairs(req.body.faqs, 'faqs');
+    const merged = { ...(await getSettings()), ...patch };
+    res.json({ ok: true, data: await upsertSettings(merged) });
+  } catch (err) { next(err); }
 });
 
 // ---- admin: users -------------------------------------------------------------------
 app.get('/api/admin/users', requireAdmin, async (_req, res, next) => {
   try { res.json({ ok: true, data: await listUsers() }); } catch (err) { next(err); }
+});
+
+app.post('/api/admin/users', requireAdmin, requireCsrf, async (req, res, next) => {
+  try {
+    const name = reqString(req.body, 'name', 80);
+    const email = reqString(req.body, 'email', 120).toLowerCase();
+    const password = reqString(req.body, 'password', 128);
+    const role = req.body.role ? reqEnum(req.body, 'role', ['user', 'admin']) : 'user';
+    if (!EMAIL_RE.test(email)) return res.status(400).json({ ok: false, error: 'Invalid email address.' });
+    if (password.length < 8) return res.status(400).json({ ok: false, error: 'Password must be at least 8 characters.' });
+    if (await findUserByEmail(email)) {
+      return res.status(409).json({ ok: false, error: 'A user with this email already exists.' });
+    }
+    const user = await createUser({ name, email, passwordHash: hashPassword(password), role });
+    res.status(201).json({ ok: true, data: user });
+  } catch (err) { next(err); }
 });
 
 app.patch('/api/admin/users/:id', requireAdmin, requireCsrf, async (req, res, next) => {
@@ -606,7 +558,7 @@ app.post('/api/admin/articles', requireAdmin, requireCsrf, async (req, res, next
     const article = {
       slug: reqSlug(req.body),
       title: reqString(req.body, 'title', 160),
-      category: reqEnum(req.body, 'category', articleCategories),
+      category: reqEnum(req.body, 'category', ARTICLE_CATEGORIES),
       excerpt: reqString(req.body, 'excerpt', 300),
       author: reqString(req.body, 'author', 120),
       date: reqString(req.body, 'date', 20),
@@ -624,7 +576,7 @@ app.patch('/api/admin/articles/:slug', requireAdmin, requireCsrf, async (req, re
   try {
     const article = {
       title: optString(req.body, 'title', 160),
-      category: req.body.category ? reqEnum(req.body, 'category', articleCategories) : undefined,
+      category: req.body.category ? reqEnum(req.body, 'category', ARTICLE_CATEGORIES) : undefined,
       excerpt: optString(req.body, 'excerpt', 300),
       author: optString(req.body, 'author', 120),
       date: optString(req.body, 'date', 20),
@@ -652,6 +604,22 @@ app.get('/api/admin/enrollments', requireAdmin, async (_req, res, next) => {
   try { res.json({ ok: true, data: await listEnrollmentsAdmin() }); } catch (err) { next(err); }
 });
 
+app.patch('/api/admin/enrollments/:ref', requireAdmin, requireCsrf, async (req, res, next) => {
+  try {
+    const data = {};
+    if (req.body.name !== undefined) data.name = reqString(req.body, 'name', 80);
+    if (req.body.email !== undefined) {
+      data.email = reqString(req.body, 'email', 120).toLowerCase();
+      if (!EMAIL_RE.test(data.email)) return res.status(400).json({ ok: false, error: 'Invalid email address.' });
+    }
+    if (req.body.phone !== undefined) data.phone = optString(req.body, 'phone', 30);
+    if (req.body.cohort !== undefined) data.cohort = optString(req.body, 'cohort', 60);
+    const updated = await updateEnrollment(req.params.ref, data);
+    if (!updated) return res.status(404).json({ ok: false, error: 'Enrollment not found.' });
+    res.json({ ok: true, data: updated });
+  } catch (err) { next(err); }
+});
+
 app.delete('/api/admin/enrollments/:ref', requireAdmin, requireCsrf, async (req, res, next) => {
   try {
     const ok = await deleteEnrollment(req.params.ref);
@@ -667,8 +635,17 @@ app.get('/api/admin/leads', requireAdmin, async (_req, res, next) => {
 
 app.patch('/api/admin/leads/:id', requireAdmin, requireCsrf, async (req, res, next) => {
   try {
-    const status = reqEnum(req.body, 'status', ['new', 'contacted', 'qualified', 'closed']);
-    const updated = await updateLeadStatus(req.params.id, status);
+    const fields = {};
+    if (req.body.name !== undefined) fields.name = reqString(req.body, 'name', 80);
+    if (req.body.email !== undefined) {
+      fields.email = reqString(req.body, 'email', 120).toLowerCase();
+      if (!EMAIL_RE.test(fields.email)) return res.status(400).json({ ok: false, error: 'Invalid email address.' });
+    }
+    if (req.body.company !== undefined) fields.company = optString(req.body, 'company', 120);
+    if (req.body.interest !== undefined) fields.interest = reqEnum(req.body, 'interest', [...INTERESTS]);
+    if (req.body.message !== undefined) fields.message = optString(req.body, 'message', 1000);
+    if (req.body.status !== undefined) fields.status = reqEnum(req.body, 'status', ['new', 'contacted', 'qualified', 'closed']);
+    const updated = await updateLead(req.params.id, fields);
     if (!updated) return res.status(404).json({ ok: false, error: 'Lead not found.' });
     res.json({ ok: true, data: updated });
   } catch (err) { next(err); }

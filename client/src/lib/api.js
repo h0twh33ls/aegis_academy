@@ -1,42 +1,61 @@
-import { fallbackCourses, fallbackServices, fallbackArticles } from '../data/fallback.js';
-
 const BASE = import.meta.env.VITE_API_BASE || '';
+const CSRF_KEY = 'aegis_csrf';
 
-async function getJson(path, token) {
+/** Store the CSRF token issued at login/register; sent on every mutation. */
+export function setCsrfToken(token) {
+  if (token) localStorage.setItem(CSRF_KEY, token);
+  else localStorage.removeItem(CSRF_KEY);
+}
+
+function csrfHeaders() {
+  const token = localStorage.getItem(CSRF_KEY);
+  return token ? { 'x-csrf-token': token } : {};
+}
+
+async function getJson(path) {
   // One retry absorbs the common dev race where the API is still booting
   // when the page (and its Vite proxy) first asks for data.
   let lastError;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const headers = { Accept: 'application/json' };
-      if (token) headers.Authorization = `Bearer ${token}`;
-      const res = await fetch(`${BASE}${path}`, { headers });
+      const res = await fetch(`${BASE}${path}`, {
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+      });
       const body = await res.json().catch(() => ({}));
       if (!res.ok || body.ok === false) throw new Error(body.error || `Request failed (${res.status})`);
       return body;
     } catch (err) {
       lastError = err;
-      if (attempt === 0 && !token) await new Promise((r) => setTimeout(r, 800));
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 800));
       else break;
     }
   }
   throw lastError;
 }
 
-async function postJson(path, payload, token) {
-  const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
-  if (token) headers.Authorization = `Bearer ${token}`;
+async function sendJson(path, method, payload) {
   const res = await fetch(`${BASE}${path}`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload),
+    method,
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      ...csrfHeaders(),
+    },
+    body: JSON.stringify(payload ?? {}),
   });
   const body = await res.json().catch(() => ({}));
+  if (body.csrfToken) setCsrfToken(body.csrfToken);
   if (!res.ok || body.ok === false) throw new Error(body.error || `Request failed (${res.status})`);
   return body;
 }
 
-/** Catalogue reads fall back to bundled data so the page is never blank. */
+const postJson = (path, payload) => sendJson(path, 'POST', payload);
+const patchJson = (path, payload) => sendJson(path, 'PATCH', payload);
+const deleteJson = (path) => sendJson(path, 'DELETE');
+
+/** Catalogue reads — live API data only, no bundled mock content. */
 export async function fetchCourses(filters = {}) {
   try {
     const params = new URLSearchParams();
@@ -45,60 +64,45 @@ export async function fetchCourses(filters = {}) {
     if (filters.search) params.set('search', filters.search);
     const qs = params.toString();
     const { data } = await getJson(`/api/courses${qs ? `?${qs}` : ''}`);
-    return { courses: data, live: true };
+    return { courses: data ?? [], live: true };
   } catch {
-    const q = (filters.search || '').toLowerCase();
-    const courses = fallbackCourses.filter((c) =>
-      (!filters.track || filters.track === 'All' || c.track === filters.track) &&
-      (!filters.level || filters.level === 'All' || c.level === filters.level) &&
-      (!q || `${c.title} ${c.track} ${c.description}`.toLowerCase().includes(q)),
-    );
-    return { courses, live: false };
+    return { courses: [], live: false };
   }
 }
 
 export async function fetchServices() {
   try {
     const { data } = await getJson('/api/services');
-    return { services: data?.length ? data : fallbackServices, live: true };
+    return { services: data ?? [], live: true };
   } catch {
-    return { services: fallbackServices, live: false };
+    return { services: [], live: false };
   }
 }
 
-/** Writes go to the API (Postgres). Errors are surfaced, never silently faked. */
+/** Public site settings — cached for the session; admin edits apply on reload. */
+let settingsPromise = null;
+export function fetchSettings() {
+  if (!settingsPromise) {
+    settingsPromise = getJson('/api/settings')
+      .then((b) => b.data ?? {})
+      .catch(() => ({}));
+  }
+  return settingsPromise;
+}
+
+/** Writes go to the API. Errors are surfaced, never silently faked. */
 export const submitLead = (payload) => postJson('/api/leads', payload);
 export const submitEnrollment = (payload) => postJson('/api/enrollments', payload);
 
-/** Single-course detail. Falls back to a synthesised outline from the bundled catalogue. */
 export async function fetchCourse(slug) {
   try {
     const { data } = await getJson(`/api/courses/${encodeURIComponent(slug)}`);
     return { course: data, live: true };
   } catch {
-    const base = fallbackCourses.find((c) => c.slug === slug);
-    if (!base) return { course: null, live: false };
-    const outcomes = base.outcomes || [];
-    const course = {
-      ...base,
-      image: base.image || `/images/courses/${base.slug}.jpg`,
-      modules: (base.syllabus || []).map((title, i) => ({
-        title,
-        duration: `Module ${i + 1}`,
-        topics: [title, outcomes[i % Math.max(1, outcomes.length)] || title],
-        lab: 'Guided lab in the Aegis cyber range — mentor reviewed',
-      })),
-      prerequisites: ['See the full course page on the live server for detailed prerequisites.'],
-      whoFor: [],
-      tools: [],
-      projects: outcomes,
-      careerRoles: [],
-    };
-    return { course, live: false };
+    return { course: null, live: false };
   }
 }
 
-/** Articles & research — API first, bundled fallback for catalogue reads. */
 export async function fetchArticles(filters = {}) {
   try {
     const params = new URLSearchParams();
@@ -106,14 +110,9 @@ export async function fetchArticles(filters = {}) {
     if (filters.search) params.set('search', filters.search);
     const qs = params.toString();
     const { data } = await getJson(`/api/articles${qs ? `?${qs}` : ''}`);
-    return { articles: data, live: true };
+    return { articles: data ?? [], live: true };
   } catch {
-    const q = (filters.search || '').toLowerCase();
-    const list = fallbackArticles.filter((a) =>
-      (!filters.category || filters.category === 'All' || a.category === filters.category) &&
-      (!q || `${a.title} ${a.excerpt} ${(a.tags || []).join(' ')}`.toLowerCase().includes(q)),
-    );
-    return { articles: list, live: false };
+    return { articles: [], live: false };
   }
 }
 
@@ -122,15 +121,41 @@ export async function fetchArticle(slug) {
     const { data } = await getJson(`/api/articles/${encodeURIComponent(slug)}`);
     return { article: data, live: true };
   } catch {
-    return { article: fallbackArticles.find((a) => a.slug === slug) ?? null, live: false };
+    return { article: null, live: false };
   }
 }
 
-/** Auth — always against the API; errors are surfaced to the user. */
+/** Auth — cookie session + CSRF token, always against the API. */
 export const registerUser = (payload) => postJson('/api/auth/register', payload);
 export const loginUser = (payload) => postJson('/api/auth/login', payload);
-export const fetchMe = (token) => getJson('/api/auth/me', token);
-export const logoutUser = (token) => postJson('/api/auth/logout', {}, token);
-export const fetchMyEnrollments = (token) => getJson('/api/me/enrollments', token);
+export const fetchMe = () => getJson('/api/auth/me');
+export const logoutUser = () => postJson('/api/auth/logout');
+export const fetchMyEnrollments = () => getJson('/api/me/enrollments');
 
 export const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
+
+// ---------------------------------------------------------------------------
+// Admin API — every call requires an admin session + CSRF token (handled above)
+// ---------------------------------------------------------------------------
+
+export const adminOverview = () => getJson('/api/admin/overview').then((b) => b.data);
+export const adminSettings = () => getJson('/api/admin/settings').then((b) => b.data);
+export const saveAdminSettings = (payload) => patchJson('/api/admin/settings', payload).then((b) => b.data);
+
+export const adminUsers = () => getJson('/api/admin/users').then((b) => b.data ?? []);
+export const createAdminUser = (payload) => postJson('/api/admin/users', payload).then((b) => b.data);
+export const updateAdminUserRole = (id, role) => patchJson(`/api/admin/users/${id}`, { role }).then((b) => b.data);
+export const deleteAdminUser = (id) => deleteJson(`/api/admin/users/${id}`);
+
+const adminItem = (path) => ({
+  list: () => getJson(`/api/admin/${path}`).then((b) => b.data ?? []),
+  create: (payload) => postJson(`/api/admin/${path}`, payload).then((b) => b.data),
+  update: (id, payload) => patchJson(`/api/admin/${path}/${encodeURIComponent(id)}`, payload).then((b) => b.data),
+  remove: (id) => deleteJson(`/api/admin/${path}/${encodeURIComponent(id)}`),
+});
+
+export const adminCourses = adminItem('courses');
+export const adminServices = adminItem('services');
+export const adminArticles = adminItem('articles');
+export const adminEnrollments = adminItem('enrollments');
+export const adminLeads = adminItem('leads');

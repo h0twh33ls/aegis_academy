@@ -1,7 +1,7 @@
 import pg from 'pg';
 import { services, courses, articles, defaultSettings } from './seedData.js';
 import {
-  ADMIN_USER, DEMO_USER, hashPassword, hashToken, newSessionToken, newCsrfToken, SESSION_TTL_MS,
+  hashPassword, hashToken, newSessionToken, newCsrfToken, SESSION_TTL_MS,
 } from './auth.js';
 
 /**
@@ -38,9 +38,8 @@ const nextRef = (prefix) => `${prefix}-${Date.now().toString(36).toUpperCase()}-
 // ---- schema + seed (Postgres) --------------------------------------------------
 export async function initDb() {
   if (!pool) {
-    await seedDemoUser();
-    await seedAdminUser();
-    console.warn('[db] DATABASE_URL not set — using in-memory store (demo only, data resets on restart).');
+    await ensureAdminUser();
+    console.warn('[db] DATABASE_URL not set — using in-memory store (data resets on restart).');
     return;
   }
   await pool.query(`
@@ -202,8 +201,7 @@ export async function initDb() {
        JSON.stringify(a.tags), a.featured, JSON.stringify(a.content)],
     );
   }
-  await seedDemoUser();
-  await seedAdminUser();
+  await ensureAdminUser();
   await pool.query(
     'INSERT INTO settings (key, value) VALUES ($1,$2) ON CONFLICT (key) DO NOTHING',
     ['site', JSON.stringify(defaultSettings)],
@@ -251,11 +249,9 @@ const mapService = (r) => ({
 });
 
 export async function getServices() {
-  if (!pool) return services;
-  const { rows } = await pool.query('SELECT * FROM services ORDER BY slug');
-  // Preserve catalogue order regardless of slug ordering.
-  const bySlug = new Map(rows.map((r) => [r.slug, mapService(r)]));
-  return services.map((s) => bySlug.get(s.slug) ?? s).filter(Boolean);
+  if (!pool) return [...services];
+  const { rows } = await pool.query('SELECT * FROM services ORDER BY title');
+  return rows.map(mapService);
 }
 
 export async function createEnrollment(data) {
@@ -288,15 +284,16 @@ export async function createLead(data) {
 export async function getStats() {
   if (!pool) {
     return {
-      courses: courses.length, services: services.length,
+      courses: courses.length, services: services.length, articles: articles.length,
+      users: memoryUsers.length,
       enrollments: memoryEnrollments.length, leads: memoryLeads.length,
     };
   }
-  const [{ rows: e }, { rows: l }] = await Promise.all([
-    pool.query('SELECT COUNT(*)::int AS n FROM enrollments'),
-    pool.query('SELECT COUNT(*)::int AS n FROM leads'),
+  const count = async (table) => (await pool.query(`SELECT COUNT(*)::int AS n FROM ${table}`)).rows[0].n;
+  const [c, s, a, u, e, l] = await Promise.all([
+    count('courses'), count('services'), count('articles'), count('users'), count('enrollments'), count('leads'),
   ]);
-  return { courses: courses.length, services: services.length, enrollments: e[0].n, leads: l[0].n };
+  return { courses: c, services: s, articles: a, users: u, enrollments: e, leads: l };
 }
 
 // ---- articles -------------------------------------------------------------------
@@ -358,27 +355,29 @@ export async function createUser({ name, email, passwordHash, role = 'user', mus
   return publicUser(internalUser(rows[0]));
 }
 
-export async function seedDemoUser() {
-  const existing = await findUserByEmail(DEMO_USER.email);
-  if (existing) return existing;
-  return createUser({ name: DEMO_USER.name, email: DEMO_USER.email, passwordHash: hashPassword(DEMO_USER.password) });
-}
-
-export async function seedAdminUser() {
-  const existing = await findUserByEmail(ADMIN_USER.email);
+/**
+ * Bootstrap the admin account ONLY when ADMIN_EMAIL and ADMIN_PASSWORD are set
+ * in the environment. No default credentials are ever created — without these
+ * env vars no admin exists and the dashboard stays inaccessible.
+ */
+export async function ensureAdminUser() {
+  const email = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+  const password = process.env.ADMIN_PASSWORD || '';
+  if (!email || !password) return null;
+  const existing = await findUserByEmail(email);
   if (existing) {
     if (existing.role !== 'admin') {
       if (!pool) existing.role = 'admin';
-      else await pool.query('UPDATE users SET role = $1 WHERE email = $2', ['admin', ADMIN_USER.email]);
+      else await pool.query('UPDATE users SET role = $1 WHERE email = $2', ['admin', email]);
     }
     return existing;
   }
   return createUser({
-    name: ADMIN_USER.name,
-    email: ADMIN_USER.email,
-    passwordHash: hashPassword(ADMIN_USER.password),
+    name: process.env.ADMIN_NAME || 'Administrator',
+    email,
+    passwordHash: hashPassword(password),
     role: 'admin',
-    mustChangePassword: !ADMIN_USER.fromEnv,
+    mustChangePassword: false,
   });
 }
 
@@ -437,7 +436,7 @@ export async function listUsers() {
 
 export async function updateUserRole(userId, role) {
   if (!pool) {
-    const u = memoryUsers.find((x) => x.id === userId);
+    const u = memoryUsers.find((x) => String(x.id) === String(userId));
     if (u) u.role = role;
     return publicUser(u ?? null);
   }
@@ -447,9 +446,9 @@ export async function updateUserRole(userId, role) {
 
 export async function deleteUser(userId) {
   if (!pool) {
-    const idx = memoryUsers.findIndex((x) => x.id === userId);
+    const idx = memoryUsers.findIndex((x) => String(x.id) === String(userId));
     if (idx >= 0) memoryUsers.splice(idx, 1);
-    for (const [key, s] of memorySessions) if (s.userId === userId) memorySessions.delete(key);
+    for (const [key, s] of memorySessions) if (String(s.userId) === String(userId)) memorySessions.delete(key);
     return;
   }
   await pool.query('DELETE FROM users WHERE id = $1', [userId]); // sessions cascade
@@ -663,6 +662,39 @@ export async function listEnrollmentsAdmin() {
   }));
 }
 
+export async function updateEnrollment(ref, data) {
+  const fields = {};
+  for (const k of ['name', 'email', 'phone', 'cohort']) {
+    if (data[k] !== undefined) fields[k] = data[k];
+  }
+  if (!Object.keys(fields).length) return listEnrollmentsAdmin().then((l) => l.find((e) => e.ref === ref) ?? null);
+  if (!pool) {
+    const e = memoryEnrollments.find((x) => x.ref === ref);
+    if (!e) return null;
+    Object.assign(e, fields);
+    return { ...e, courseTitle: courses.find((c) => c.slug === e.courseSlug)?.title ?? e.courseSlug };
+  }
+  const sets = [];
+  const vals = [ref];
+  const colMap = { name: 'name', email: 'email', phone: 'phone', cohort: 'cohort' };
+  let i = 2;
+  for (const [k, col] of Object.entries(colMap)) {
+    if (fields[k] !== undefined) { sets.push(`${col} = $${i}`); vals.push(fields[k]); i += 1; }
+  }
+  const { rows } = await pool.query(
+    `UPDATE enrollments SET ${sets.join(', ')} WHERE ref = $1
+     RETURNING ref, course_slug, name, email, phone, cohort, created_at`,
+    vals,
+  );
+  if (!rows[0]) return null;
+  const r = rows[0];
+  const { rows: c } = await pool.query('SELECT title FROM courses WHERE slug = $1', [r.course_slug]);
+  return {
+    ref: r.ref, courseSlug: r.course_slug, courseTitle: c[0]?.title || r.course_slug,
+    name: r.name, email: r.email, phone: r.phone, cohort: r.cohort, createdAt: r.created_at,
+  };
+}
+
 export async function deleteEnrollment(ref) {
   if (!pool) {
     const idx = memoryEnrollments.findIndex((e) => e.ref === ref);
@@ -679,14 +711,22 @@ export async function listLeadsAdmin() {
   return rows.map(mapLead);
 }
 
-export async function updateLeadStatus(id, status) {
+export async function updateLead(id, fields = {}) {
+  const allowed = ['name', 'email', 'company', 'interest', 'message', 'status'];
+  const clean = {};
+  for (const k of allowed) if (fields[k] !== undefined) clean[k] = fields[k];
+  if (!Object.keys(clean).length) return null;
   if (!pool) {
     const lead = memoryLeads.find((l) => l.id === Number(id));
     if (!lead) return null;
-    lead.status = status;
+    Object.assign(lead, clean);
     return mapLead(lead);
   }
-  const { rows } = await pool.query('UPDATE leads SET status = $1 WHERE id = $2 RETURNING *', [status, id]);
+  const sets = [];
+  const vals = [id];
+  let i = 2;
+  for (const [k, v] of Object.entries(clean)) { sets.push(`${k} = $${i}`); vals.push(v); i += 1; }
+  const { rows } = await pool.query(`UPDATE leads SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, vals);
   return rows[0] ? mapLead(rows[0]) : null;
 }
 

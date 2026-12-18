@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Crosshair, LayoutDashboard, LogIn, LogOut, Menu, UserPlus, X, Zap } from 'lucide-react';
+import { Crosshair, LayoutDashboard, LogIn, LogOut, Menu, ShieldCheck, UserPlus, X, Zap } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
+import { fetchSettings } from '../lib/api.js';
 import { Button } from './ui/button.jsx';
 import { cn } from '../lib/utils.js';
 
@@ -18,8 +19,13 @@ const LINKS = [
 export default function Navbar() {
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
+  const [announcement, setAnnouncement] = useState('');
   const { user, loading, logout } = useAuth();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    fetchSettings().then((s) => { if (s.announcement) setAnnouncement(s.announcement); });
+  }, []);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -44,7 +50,7 @@ export default function Navbar() {
             <span className="size-1.5 bg-primary shadow-[0_0_10px_hsl(var(--primary))] animate-pulse-dot" aria-hidden="true" />
             System online · Threat level: <span className="text-red-400">Elevated</span>
           </span>
-          <span className="hidden lg:block">SOC-monitored range · Authorised testing only</span>
+          <span className="hidden lg:block">{announcement || 'SOC-monitored range · Authorised testing only'}</span>
           <span className="text-zinc-400">28.61°N / 77.20°E — HQ</span>
         </div>
       </div>
@@ -81,6 +87,11 @@ export default function Navbar() {
               <Button asChild variant="ghost" size="sm" className="hidden text-zinc-300 hover:text-white sm:inline-flex">
                 <Link to="/dashboard"><LayoutDashboard /> Dashboard</Link>
               </Button>
+              {user.role === 'admin' && (
+                <Button asChild variant="ghost" size="sm" className="hidden text-red-300 hover:text-red-200 sm:inline-flex">
+                  <Link to="/admin"><ShieldCheck /> Admin</Link>
+                </Button>
+              )}
               <Button variant="outline" size="sm" onClick={onLogout} aria-label="Log out">
                 <LogOut className="sm:mr-1" /> <span className="hidden sm:inline">Logout</span>
               </Button>
