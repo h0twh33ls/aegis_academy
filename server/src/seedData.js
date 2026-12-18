@@ -457,3 +457,83 @@ for (const course of courses) {
     ...(courseDetails[course.slug] || {}),
   });
 }
+
+// ---- Detailed service briefs (merged into services above at load) ----------------
+export const serviceDetails = {
+  vapt: {
+    details: [
+      'A scanner tells you what might be wrong. A VAPT engagement proves what an attacker can actually do. Our testers work manual-first: authenticated and unauthenticated testing across every role, tracing data flows through the application and abusing the business logic scanners cannot model — broken access control, workflow flaws, race conditions, and chained low-severity issues that combine into account or data compromise.',
+      'Every finding is reproduced end-to-end with request/response evidence, scored with CVSS v4 in your business context, and paired with remediation guidance an engineer can implement without a follow-up call. After your team ships fixes, we re-test the affected areas at no extra cost and issue a residual-risk statement your auditors can rely on.',
+    ],
+    deliverables: ['Executive summary with business-impact narrative', 'Technical report: evidence, PoC steps and CVSS v4 scoring per finding', 'Remediation roadmap sequenced by exploitability', 'Engineer workshop to walk through fixes', 'Free re-test + updated report after remediation'],
+    timeline: '5–10 business days testing, report in 5 days',
+    format: 'Fixed-scope: web apps, APIs, mobile backends, cloud and internal networks',
+    standards: ['PTES', 'OWASP WSTG / ASVS', 'OWASP API Top 10', 'NIST SP 800-115', 'CVSS v4'],
+    whoFor: 'Product and platform teams preparing releases, audits (SOC 2, ISO 27001, PCI DSS) or investor due diligence.',
+    sampleOutcome: 'A medium-severity IDOR in a shipments API chained with predictable invoice IDs exposed 18 months of customer PII — reclassified critical after proof, fixed and re-tested within one sprint.',
+  },
+  'red-team': {
+    details: [
+      'A red-team operation is a covert, objective-based campaign run the way a real adversary would: weeks of silence, a working-poise initial access, quiet privilege escalation, and a single measurable objective — the crown-jewel path to the data, money or systems your board actually cares about. We operate under signed rules of engagement with a named safety officer and an emergency stop at all times.',
+      'The deliverable is not a bug list. It is an attack narrative mapped to MITRE ATT&CK®, a detection-gap analysis showing exactly which steps your SOC saw, missed, or saw too late, and a purple-team debrief where we replay the campaign with your defenders and tune detections together. Thirty days later we re-attack the same paths to prove the fixes hold.',
+    ],
+    deliverables: ['Campaign plan tied to your crown-jewel objectives', 'ATT&CK®-mapped attack narrative (executive + technical)', 'Detection-gap register with owning teams', 'Purple-team debrief and detection-tuning session', 'Re-attack validation after remediation'],
+    timeline: '3–6 weeks delivery, debrief within 5 days of completion',
+    format: 'Full-scope, covert by default; optional no-notice or white-box starts',
+    standards: ['MITRE ATT&CK®', 'PTES', 'ISC2 / CREST-aligned RoE', 'Purple-team methodology'],
+    whoFor: 'Organisations that already pass audits and want to know if they would survive a targeted actor — regulated sectors, fintech, healthcare, SaaS.',
+    sampleOutcome: 'Beachhead to domain dominance in 41 minutes via a valid session token — none of the seven kill-chain steps generated a single SOC ticket. Post-debrief tuning cut re-attack to zero initial-access successes.',
+  },
+  'ethical-hacking': {
+    details: [
+      'Ethical hacking engagements are targeted sprints against a defined attack surface: an external perimeter, a new product launch, a wireless estate, or the human layer. Unlike a broad VAPT, the scope is deliberately narrow and deep — we think like the specific adversary your organisation fears and execute the way they would.',
+      'Human-layer testing (phishing, vishing, physical tailgating where authorised) is always paired with coaching, never gotcha reporting: click and disclosure rates are measured, reported in aggregate, and followed by targeted training for the teams most exposed.',
+    ],
+    deliverables: ['Scoped attack-surface assessment', 'Exploitation evidence per successful path', 'Human-layer results handled per RoE (aggregate reporting)', 'Prioritised hardening plan', 'Optional repeat sprint to measure improvement'],
+    timeline: '1–3 week sprints depending on surface',
+    format: 'External, internal, wireless, physical and social-engineering testing',
+    standards: ['PTES', 'MITRE ATT&CK®', 'OSSTMM concepts', 'Client RoE / safe-harbour'],
+    whoFor: 'Teams launching products, entering regulated markets, or validating controls after a previous incident or audit finding.',
+    sampleOutcome: 'A supplier-lure phishing run achieved a 9% credential-submission rate in finance — after targeted coaching and passkey rollout, the repeat sprint landed at under 1% with faster reporting.',
+  },
+  'cloud-security': {
+    details: [
+      'Most cloud breaches are not zero-days; they are permission graphs nobody reviewed. We assess AWS, Azure and GCP estates the way an attacker with one leaked key would: enumerating IAM privilege paths, hunting public exposure, abusing over-permissive roles, and tracing how far a single compromised workload can reach.',
+      'Coverage spans landing-zone design, Kubernetes and container security, CI/CD pipeline integrity (poisoned-pipeline paths, leaked secrets in build logs), and data-plane exposure. Findings are delivered as prioritised architecture changes, with guardrails-as-code examples your platform team can adopt directly.',
+    ],
+    deliverables: ['Cloud posture report across IAM, network and data exposure', 'Privilege-escalation path maps per provider', 'Kubernetes & pipeline security review', 'Guardrails-as-code starter pack (policy examples)', 'Re-assessment scan after remediation'],
+    timeline: '1–3 weeks depending on estate size',
+    format: 'AWS / Azure / GCP architecture, workload and DevSecOps reviews',
+    standards: ['CIS Benchmarks', 'Well-Architected frameworks', 'MITRE ATT&CK® Cloud', 'Provider best-practice guides'],
+    whoFor: 'Platform and DevSecOps teams, SaaS providers, and any organisation whose crown jewels live in somebody else’s data centre.',
+    sampleOutcome: 'A CI role trusted by dozens of repos could assume a storage-admin role in production — one leaked build secret from full data-plane compromise. Scope was cut to a single repo class within a week.',
+  },
+  'soc-blue-team': {
+    details: [
+      'Offence and defence should improve together. We benchmark your detection and response capability by replaying real attack telemetry into your stack, scoring triage quality and escalation speed, and turning every miss into a tuned detection rule with an owner.',
+      'For organisations without a mature SOC we build the foundations: log-source onboarding, SIEM/EDR tuning, incident-response playbooks your on-call can actually execute at 3 a.m., and tabletops that stress leadership decisions — not just analyst workflows. Retainers add a 24×7 response hunt capability when it matters most.',
+    ],
+    deliverables: ['Detection-coverage baseline mapped to ATT&CK®', 'Tuned SIEM/EDR rules from replayed attacks', 'IR playbooks and escalation matrix', 'Tabletop exercise with executive injects', 'Purple-team scoring: MTTD/MTTR before vs after'],
+    timeline: 'Assessment 2–4 weeks; retainers ongoing',
+    format: 'SOC assessment, detection engineering, IR retainer and tabletops',
+    standards: ['MITRE ATT&CK®', 'NIST CSF / IR lifecycle', 'Sigma', 'SANS PICERL-adapted IR'],
+    whoFor: 'Security leaders who need evidence their SOC works — and teams building detection from scratch after growth or an incident.',
+    sampleOutcome: 'Replayed token-theft telemetry passed silently for 6 days in production logs. Post-tuning, the same replay alerts in 4 minutes with full host context attached.',
+  },
+  'compliance-audit': {
+    details: [
+      'Compliance fails two ways: not meeting the standard, or meeting it on paper only. Our gap assessments test controls the way an auditor — and an attacker — would: sampling evidence, tracing control operation over time, and flagging paper controls that would not survive a real incident review either.',
+      'You receive a prioritised readiness roadmap tied to your audit date: which controls are missing, which evidence is weak, and which quick wins buy the most assurance per week of effort. We stay through remediation then hand over a defensible evidence pack to your external assessor.',
+    ],
+    deliverables: ['Gap assessment against target framework', 'Prioritised readiness roadmap to audit date', 'Policy & evidence remediation support', 'Internal-audit dry run with sampled evidence', 'Auditor-ready evidence pack'],
+    timeline: '4–10 weeks to audit-ready, depending on scope',
+    format: 'ISO 27001, SOC 2, PCI DSS, HIPAA and India DPDP readiness programmes',
+    standards: ['ISO/IEC 27001:2022', 'AICPA SOC 2', 'PCI DSS v4', 'DPDP Act 2023', 'HIPAA'],
+    whoFor: 'Founders and CISOs facing enterprise security questionnaires, regulated-market entry, or a first external audit.',
+    sampleOutcome: 'A SaaS provider failed its first SOC 2 readiness review on access-review evidence alone. Six weeks of control operation plus automated evidence collection later, the same control passed observation with zero exceptions.',
+  },
+};
+
+for (const service of services) {
+  Object.assign(service, serviceDetails[service.slug] || {});
+}

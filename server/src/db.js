@@ -46,8 +46,22 @@ export async function initDb() {
       subtitle TEXT NOT NULL,
       description TEXT NOT NULL,
       points JSONB NOT NULL DEFAULT '[]',
-      tag TEXT DEFAULT ''
+      tag TEXT DEFAULT '',
+      details JSONB NOT NULL DEFAULT '[]',
+      deliverables JSONB NOT NULL DEFAULT '[]',
+      timeline TEXT DEFAULT '',
+      engagement_format TEXT DEFAULT '',
+      standards JSONB NOT NULL DEFAULT '[]',
+      who_for TEXT DEFAULT '',
+      sample_outcome TEXT DEFAULT ''
     );
+    ALTER TABLE services ADD COLUMN IF NOT EXISTS details JSONB NOT NULL DEFAULT '[]';
+    ALTER TABLE services ADD COLUMN IF NOT EXISTS deliverables JSONB NOT NULL DEFAULT '[]';
+    ALTER TABLE services ADD COLUMN IF NOT EXISTS timeline TEXT DEFAULT '';
+    ALTER TABLE services ADD COLUMN IF NOT EXISTS engagement_format TEXT DEFAULT '';
+    ALTER TABLE services ADD COLUMN IF NOT EXISTS standards JSONB NOT NULL DEFAULT '[]';
+    ALTER TABLE services ADD COLUMN IF NOT EXISTS who_for TEXT DEFAULT '';
+    ALTER TABLE services ADD COLUMN IF NOT EXISTS sample_outcome TEXT DEFAULT '';
     CREATE TABLE IF NOT EXISTS courses (
       slug TEXT PRIMARY KEY,
       title TEXT NOT NULL,
@@ -127,12 +141,17 @@ export async function initDb() {
 
   for (const s of services) {
     await pool.query(
-      `INSERT INTO services (slug, icon, title, subtitle, description, points, tag)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)
+      `INSERT INTO services (slug, icon, title, subtitle, description, points, tag, details, deliverables, timeline, engagement_format, standards, who_for, sample_outcome)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
        ON CONFLICT (slug) DO UPDATE SET icon=EXCLUDED.icon, title=EXCLUDED.title,
          subtitle=EXCLUDED.subtitle, description=EXCLUDED.description,
-         points=EXCLUDED.points, tag=EXCLUDED.tag`,
-      [s.slug, s.icon, s.title, s.subtitle, s.description, JSON.stringify(s.points), s.tag],
+         points=EXCLUDED.points, tag=EXCLUDED.tag, details=EXCLUDED.details,
+         deliverables=EXCLUDED.deliverables, timeline=EXCLUDED.timeline,
+         engagement_format=EXCLUDED.engagement_format, standards=EXCLUDED.standards,
+         who_for=EXCLUDED.who_for, sample_outcome=EXCLUDED.sample_outcome`,
+      [s.slug, s.icon, s.title, s.subtitle, s.description, JSON.stringify(s.points), s.tag,
+       JSON.stringify(s.details || []), JSON.stringify(s.deliverables || []), s.timeline || '',
+       s.format || '', JSON.stringify(s.standards || []), s.whoFor || '', s.sampleOutcome || ''],
     );
   }
   for (const c of courses) {
@@ -199,11 +218,20 @@ export async function getCourseBySlug(slug) {
   return rows[0] ? mapCourse(rows[0]) : null;
 }
 
+const mapService = (r) => ({
+  slug: r.slug, icon: r.icon, title: r.title, subtitle: r.subtitle,
+  description: r.description, points: r.points ?? [], tag: r.tag || '',
+  details: r.details ?? [], deliverables: r.deliverables ?? [],
+  timeline: r.timeline || '', format: r.engagement_format || r.format || '',
+  standards: r.standards ?? [], whoFor: r.whoFor || r.who_for || '',
+  sampleOutcome: r.sampleOutcome || r.sample_outcome || '',
+});
+
 export async function getServices() {
   if (!pool) return services;
   const { rows } = await pool.query('SELECT * FROM services ORDER BY slug');
   // Preserve catalogue order regardless of slug ordering.
-  const bySlug = new Map(rows.map((r) => [r.slug, r]));
+  const bySlug = new Map(rows.map((r) => [r.slug, mapService(r)]));
   return services.map((s) => bySlug.get(s.slug) ?? s).filter(Boolean);
 }
 
