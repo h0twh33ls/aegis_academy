@@ -14,6 +14,19 @@ const PORT = process.env.PORT || 4000;
 app.use(cors({ origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : true }));
 app.use(express.json({ limit: '32kb' }));
 
+// On Vercel (serverless) there is no long-lived process to run initDb() at boot,
+// so initialise the schema/seed lazily on the first request of each cold start.
+let dbReady = null;
+function ensureDb() {
+  if (!dbReady) dbReady = initDb().catch((err) => { dbReady = null; throw err; });
+  return dbReady;
+}
+if (process.env.VERCEL === '1') {
+  app.use(async (_req, _res, next) => {
+    try { await ensureDb(); next(); } catch (err) { next(err); }
+  });
+}
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const clean = (v, max = 500) => String(v ?? '').trim().slice(0, max);
 
@@ -192,4 +205,10 @@ async function start() {
   });
 }
 
-start();
+// Only bind a port for local/long-lived runs. On Vercel the exported app is
+// invoked per-request by the serverless runtime (see /api/index.js).
+if (process.env.VERCEL !== '1') {
+  start();
+}
+
+export default app;

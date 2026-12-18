@@ -2,6 +2,7 @@
   "name": "aegis-cyber-institute",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "description": "Aegis Cyber Security Institute — Academy, VAPT, Red Teaming & Ethical Hacking services",
   "scripts": {
     "install:all": "npm --prefix server install && npm --prefix client install && npm install",
@@ -10,6 +11,12 @@
     "dev:client": "npm --prefix client run dev",
     "build": "npm --prefix client run build",
     "seed": "npm --prefix server run seed"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "pg": "^8.13.1"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
