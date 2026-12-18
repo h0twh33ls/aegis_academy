@@ -1,6 +1,8 @@
 import pg from 'pg';
-import { services, courses, articles } from './seedData.js';
-import { DEMO_USER, hashPassword, hashToken, newSessionToken, SESSION_TTL_MS } from './auth.js';
+import { services, courses, articles, defaultSettings } from './seedData.js';
+import {
+  ADMIN_USER, DEMO_USER, hashPassword, hashToken, newSessionToken, newCsrfToken, SESSION_TTL_MS,
+} from './auth.js';
 
 /**
  * Data layer.
@@ -25,16 +27,19 @@ export const dbMode = pool ? 'postgres' : 'memory';
 // ---- in-memory fallback store -------------------------------------------------
 const memoryEnrollments = [];
 const memoryLeads = [];
-const memoryUsers = []; // {id,name,email,passwordHash,createdAt}
-const memorySessions = new Map(); // tokenHash -> {userId, expiresAt}
+const memoryUsers = []; // {id,name,email,passwordHash,role,mustChangePassword,createdAt}
+const memorySessions = new Map(); // tokenHash -> {userId, expiresAt, csrfHash}
+const memorySettings = structuredClone(defaultSettings);
 let memorySeq = 0;
 let memoryUserSeq = 0;
+let memoryLeadSeq = 0;
 const nextRef = (prefix) => `${prefix}-${Date.now().toString(36).toUpperCase()}-${(++memorySeq).toString().padStart(3, '0')}`;
 
 // ---- schema + seed (Postgres) --------------------------------------------------
 export async function initDb() {
   if (!pool) {
     await seedDemoUser();
+    await seedAdminUser();
     console.warn('[db] DATABASE_URL not set — using in-memory store (demo only, data resets on restart).');
     return;
   }
@@ -109,8 +114,10 @@ export async function initDb() {
       company TEXT DEFAULT '',
       interest TEXT NOT NULL,
       message TEXT DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'new',
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+    ALTER TABLE leads ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'new';
     CREATE TABLE IF NOT EXISTS articles (
       slug TEXT PRIMARY KEY,
       title TEXT NOT NULL,
@@ -128,14 +135,25 @@ export async function initDb() {
       name TEXT NOT NULL,
       email TEXT UNIQUE NOT NULL,
       password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'user',
+      must_change_password BOOLEAN NOT NULL DEFAULT false,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT false;
     CREATE TABLE IF NOT EXISTS sessions (
       id SERIAL PRIMARY KEY,
       token_hash TEXT UNIQUE NOT NULL,
+      csrf_hash TEXT NOT NULL DEFAULT '',
       user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       expires_at TIMESTAMPTZ NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS csrf_hash TEXT NOT NULL DEFAULT '';
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value JSONB NOT NULL DEFAULT '{}',
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
   `);
 
@@ -185,6 +203,11 @@ export async function initDb() {
     );
   }
   await seedDemoUser();
+  await seedAdminUser();
+  await pool.query(
+    'INSERT INTO settings (key, value) VALUES ($1,$2) ON CONFLICT (key) DO NOTHING',
+    ['site', JSON.stringify(defaultSettings)],
+  );
   console.log('[db] PostgreSQL connected'+(isNeon ? ' (Neon)' : ' (local)')+' — schema ready & seeded.');
 }
 
@@ -251,7 +274,7 @@ export async function createEnrollment(data) {
 export async function createLead(data) {
   const ref = nextRef('AEG-LEAD');
   if (!pool) {
-    memoryLeads.push({ ref, ...data });
+    memoryLeads.push({ id: ++memoryLeadSeq, ref, ...data, status: 'new', createdAt: new Date().toISOString() });
     return { ref };
   }
   await pool.query(
@@ -259,6 +282,7 @@ export async function createLead(data) {
     [ref, data.name, data.email, data.company ?? '', data.interest, data.message ?? ''],
   );
   return { ref };
+  // (memory branch above is patched below via createLead wrapper)
 }
 
 export async function getStats() {
@@ -299,8 +323,16 @@ export async function getArticleBySlug(slug) {
 }
 
 // ---- users & sessions -------------------------------------------------------------
-const publicUser = (u) => (u ? { id: u.id, name: u.name, email: u.email, createdAt: u.createdAt ?? u.created_at ?? null } : null);
-const internalUser = (r) => (r ? { id: r.id, name: r.name, email: r.email, passwordHash: r.password_hash, createdAt: r.created_at } : null);
+const publicUser = (u) => (u ? {
+  id: u.id, name: u.name, email: u.email,
+  role: u.role || 'user',
+  mustChangePassword: Boolean(u.mustChangePassword ?? u.must_change_password),
+  createdAt: u.createdAt ?? u.created_at ?? null,
+} : null);
+const internalUser = (r) => (r ? {
+  id: r.id, name: r.name, email: r.email, passwordHash: r.password_hash,
+  role: r.role || 'user', mustChangePassword: Boolean(r.must_change_password), createdAt: r.created_at,
+} : null);
 
 export async function findUserByEmail(email) {
   const cleanEmail = String(email || '').toLowerCase().trim();
@@ -309,16 +341,19 @@ export async function findUserByEmail(email) {
   return rows[0] ? internalUser(rows[0]) : null;
 }
 
-export async function createUser({ name, email, passwordHash }) {
+export async function createUser({ name, email, passwordHash, role = 'user', mustChangePassword = false }) {
   const cleanEmail = String(email).toLowerCase().trim();
   if (!pool) {
-    const user = { id: ++memoryUserSeq, name, email: cleanEmail, passwordHash, createdAt: new Date().toISOString() };
+    const user = {
+      id: ++memoryUserSeq, name, email: cleanEmail, passwordHash,
+      role, mustChangePassword, createdAt: new Date().toISOString(),
+    };
     memoryUsers.push(user);
     return publicUser(user);
   }
   const { rows } = await pool.query(
-    'INSERT INTO users (name, email, password_hash) VALUES ($1,$2,$3) RETURNING *',
-    [name, cleanEmail, passwordHash],
+    'INSERT INTO users (name, email, password_hash, role, must_change_password) VALUES ($1,$2,$3,$4,$5) RETURNING *',
+    [name, cleanEmail, passwordHash, role, mustChangePassword],
   );
   return publicUser(internalUser(rows[0]));
 }
@@ -329,31 +364,100 @@ export async function seedDemoUser() {
   return createUser({ name: DEMO_USER.name, email: DEMO_USER.email, passwordHash: hashPassword(DEMO_USER.password) });
 }
 
-export async function createSession(userId) {
-  const token = newSessionToken();
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-  if (!pool) {
-    memorySessions.set(hashToken(token), { userId, expiresAt: expiresAt.getTime() });
-    return token;
+export async function seedAdminUser() {
+  const existing = await findUserByEmail(ADMIN_USER.email);
+  if (existing) {
+    if (existing.role !== 'admin') {
+      if (!pool) existing.role = 'admin';
+      else await pool.query('UPDATE users SET role = $1 WHERE email = $2', ['admin', ADMIN_USER.email]);
+    }
+    return existing;
   }
-  await pool.query('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1,$2,$3)', [hashToken(token), userId, expiresAt]);
-  return token;
+  return createUser({
+    name: ADMIN_USER.name,
+    email: ADMIN_USER.email,
+    passwordHash: hashPassword(ADMIN_USER.password),
+    role: 'admin',
+    mustChangePassword: !ADMIN_USER.fromEnv,
+  });
 }
 
-export async function getUserByToken(token) {
+export async function createSession(userId) {
+  const token = newSessionToken();
+  const csrfToken = newCsrfToken();
+  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+  if (!pool) {
+    memorySessions.set(hashToken(token), { userId, expiresAt: expiresAt.getTime(), csrfHash: hashToken(csrfToken) });
+    return { token, csrfToken };
+  }
+  await pool.query(
+    'INSERT INTO sessions (token_hash, csrf_hash, user_id, expires_at) VALUES ($1,$2,$3,$4)',
+    [hashToken(token), hashToken(csrfToken), userId, expiresAt],
+  );
+  return { token, csrfToken };
+}
+
+/** Returns { user, csrfHash } for a session token, or null when invalid/expired. */
+export async function getSession(token) {
   if (!token) return null;
   const tokenHash = hashToken(token);
   if (!pool) {
     const session = memorySessions.get(tokenHash);
     if (!session || session.expiresAt < Date.now()) return null;
-    return publicUser(memoryUsers.find((u) => u.id === session.userId) ?? null);
+    const user = publicUser(memoryUsers.find((u) => u.id === session.userId) ?? null);
+    return user ? { user, csrfHash: session.csrfHash || '' } : null;
   }
   const { rows } = await pool.query(
-    `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.*, s.csrf_hash FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = $1 AND s.expires_at > now()`,
     [tokenHash],
   );
+  return rows[0] ? { user: publicUser(internalUser(rows[0])), csrfHash: rows[0].csrf_hash || '' } : null;
+}
+
+export async function getUserByToken(token) {
+  const session = await getSession(token);
+  return session?.user ?? null;
+}
+
+export async function updateUserPassword(userId, passwordHash) {
+  if (!pool) {
+    const u = memoryUsers.find((x) => x.id === userId);
+    if (u) { u.passwordHash = passwordHash; u.mustChangePassword = false; }
+    return;
+  }
+  await pool.query('UPDATE users SET password_hash = $1, must_change_password = false WHERE id = $2', [passwordHash, userId]);
+}
+
+export async function listUsers() {
+  if (!pool) return memoryUsers.map(publicUser);
+  const { rows } = await pool.query('SELECT * FROM users ORDER BY created_at ASC');
+  return rows.map((r) => publicUser(internalUser(r)));
+}
+
+export async function updateUserRole(userId, role) {
+  if (!pool) {
+    const u = memoryUsers.find((x) => x.id === userId);
+    if (u) u.role = role;
+    return publicUser(u ?? null);
+  }
+  const { rows } = await pool.query('UPDATE users SET role = $1 WHERE id = $2 RETURNING *', [role, userId]);
   return rows[0] ? publicUser(internalUser(rows[0])) : null;
+}
+
+export async function deleteUser(userId) {
+  if (!pool) {
+    const idx = memoryUsers.findIndex((x) => x.id === userId);
+    if (idx >= 0) memoryUsers.splice(idx, 1);
+    for (const [key, s] of memorySessions) if (s.userId === userId) memorySessions.delete(key);
+    return;
+  }
+  await pool.query('DELETE FROM users WHERE id = $1', [userId]); // sessions cascade
+}
+
+export async function countAdmins() {
+  const users = await listUsers();
+  return users.filter((u) => u.role === 'admin').length;
 }
 
 export async function deleteSession(token) {
@@ -379,4 +483,243 @@ export async function getEnrollmentsByEmail(email) {
     ref: r.ref, courseSlug: r.course_slug, courseTitle: r.course_title,
     name: r.name, email: r.email, phone: r.phone, cohort: r.cohort, createdAt: r.created_at,
   }));
+}
+
+// ---- site settings ------------------------------------------------------------------
+export async function getSettings() {
+  if (!pool) return structuredClone(memorySettings);
+  const { rows } = await pool.query('SELECT value FROM settings WHERE key = $1', ['site']);
+  const stored = rows[0]?.value && typeof rows[0].value === 'object' ? rows[0].value : {};
+  return { ...structuredClone(defaultSettings), ...stored };
+}
+
+export async function upsertSettings(value) {
+  if (!pool) {
+    for (const k of Object.keys(memorySettings)) delete memorySettings[k];
+    Object.assign(memorySettings, structuredClone(value));
+    return structuredClone(memorySettings);
+  }
+  await pool.query(
+    `INSERT INTO settings (key, value, updated_at) VALUES ('site', $1, now())
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+    [JSON.stringify(value)],
+  );
+  return value;
+}
+
+// ---- admin CRUD: courses ---------------------------------------------------------------
+const COURSE_COLS = 'slug,title,track,level,duration_weeks,lessons,format,price_inr,rating,students,description,outcomes,syllabus,image,modules,prerequisites,who_for,tools,projects,career_roles';
+const courseParams = (c) => [
+  c.slug, c.title, c.track, c.level, c.durationWeeks, c.lessons, c.format, c.priceInr,
+  c.rating, c.students, c.description, JSON.stringify(c.outcomes || []), JSON.stringify(c.syllabus || []),
+  c.image || '', JSON.stringify(c.modules || []), JSON.stringify(c.prerequisites || []),
+  JSON.stringify(c.whoFor || []), JSON.stringify(c.tools || []), JSON.stringify(c.projects || []),
+  JSON.stringify(c.careerRoles || []),
+];
+
+export async function createCourse(c) {
+  if (!pool) { courses.push({ ...c }); return { ...c }; }
+  const { rows } = await pool.query(
+    `INSERT INTO courses (${COURSE_COLS}) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING *`,
+    courseParams(c),
+  );
+  return mapCourse(rows[0]);
+}
+
+export async function updateCourse(slug, c) {
+  if (!pool) {
+    const found = courses.find((x) => x.slug === slug);
+    if (!found) return null;
+    Object.assign(found, c, { slug });
+    return { ...found };
+  }
+  const { rows } = await pool.query(
+    `UPDATE courses SET title=$2,track=$3,level=$4,duration_weeks=$5,lessons=$6,format=$7,price_inr=$8,
+     rating=$9,students=$10,description=$11,outcomes=$12,syllabus=$13,image=$14,modules=$15,
+     prerequisites=$16,who_for=$17,tools=$18,projects=$19,career_roles=$20 WHERE slug=$1 RETURNING *`,
+    [slug, ...courseParams({ ...c, slug }).slice(1)],
+  );
+  return rows[0] ? mapCourse(rows[0]) : null;
+}
+
+export async function deleteCourse(slug) {
+  if (!pool) {
+    const idx = courses.findIndex((x) => x.slug === slug);
+    if (idx >= 0) courses.splice(idx, 1);
+    for (let i = memoryEnrollments.length - 1; i >= 0; i -= 1) {
+      if (memoryEnrollments[i].courseSlug === slug) memoryEnrollments.splice(i, 1);
+    }
+    return idx >= 0;
+  }
+  await pool.query('DELETE FROM enrollments WHERE course_slug = $1', [slug]);
+  const { rowCount } = await pool.query('DELETE FROM courses WHERE slug = $1', [slug]);
+  return rowCount > 0;
+}
+
+// ---- admin CRUD: services ---------------------------------------------------------------
+const SERVICE_COLS = 'slug,icon,title,subtitle,description,points,tag,details,deliverables,timeline,engagement_format,standards,who_for,sample_outcome';
+const serviceParams = (s) => [
+  s.slug, s.icon, s.title, s.subtitle, s.description, JSON.stringify(s.points || []), s.tag || '',
+  JSON.stringify(s.details || []), JSON.stringify(s.deliverables || []), s.timeline || '',
+  s.format || '', JSON.stringify(s.standards || []), s.whoFor || '', s.sampleOutcome || '',
+];
+
+export async function createService(s) {
+  if (!pool) { services.push({ ...s }); return { ...s }; }
+  const { rows } = await pool.query(
+    `INSERT INTO services (${SERVICE_COLS}) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+    serviceParams(s),
+  );
+  return mapService(rows[0]);
+}
+
+export async function updateService(slug, s) {
+  if (!pool) {
+    const found = services.find((x) => x.slug === slug);
+    if (!found) return null;
+    Object.assign(found, s, { slug });
+    return { ...found };
+  }
+  const { rows } = await pool.query(
+    `UPDATE services SET icon=$2,title=$3,subtitle=$4,description=$5,points=$6,tag=$7,details=$8,
+     deliverables=$9,timeline=$10,engagement_format=$11,standards=$12,who_for=$13,sample_outcome=$14
+     WHERE slug=$1 RETURNING *`,
+    [slug, ...serviceParams({ ...s, slug }).slice(1)],
+  );
+  return rows[0] ? mapService(rows[0]) : null;
+}
+
+export async function deleteService(slug) {
+  if (!pool) {
+    const idx = services.findIndex((x) => x.slug === slug);
+    if (idx >= 0) services.splice(idx, 1);
+    return idx >= 0;
+  }
+  const { rowCount } = await pool.query('DELETE FROM services WHERE slug = $1', [slug]);
+  return rowCount > 0;
+}
+
+// ---- admin CRUD: articles ---------------------------------------------------------------
+const ARTICLE_COLS = 'slug,title,category,excerpt,author,published_on,read_minutes,tags,featured,content';
+const articleParams = (a) => [
+  a.slug, a.title, a.category, a.excerpt, a.author, a.date, a.readMinutes,
+  JSON.stringify(a.tags || []), Boolean(a.featured), JSON.stringify(a.content || []),
+];
+
+export async function createArticle(a) {
+  if (!pool) { articles.push({ ...a }); return { ...a }; }
+  const { rows } = await pool.query(
+    `INSERT INTO articles (${ARTICLE_COLS}) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+    articleParams(a),
+  );
+  return mapArticle(rows[0]);
+}
+
+export async function updateArticle(slug, a) {
+  if (!pool) {
+    const found = articles.find((x) => x.slug === slug);
+    if (!found) return null;
+    Object.assign(found, a, { slug });
+    return { ...found };
+  }
+  const { rows } = await pool.query(
+    `UPDATE articles SET title=$2,category=$3,excerpt=$4,author=$5,published_on=$6,read_minutes=$7,
+     tags=$8,featured=$9,content=$10 WHERE slug=$1 RETURNING *`,
+    [slug, ...articleParams({ ...a, slug }).slice(1)],
+  );
+  return rows[0] ? mapArticle(rows[0]) : null;
+}
+
+export async function deleteArticle(slug) {
+  if (!pool) {
+    const idx = articles.findIndex((x) => x.slug === slug);
+    if (idx >= 0) articles.splice(idx, 1);
+    return idx >= 0;
+  }
+  const { rowCount } = await pool.query('DELETE FROM articles WHERE slug = $1', [slug]);
+  return rowCount > 0;
+}
+
+// ---- admin: enrolments & leads -----------------------------------------------------------
+const mapLead = (r) => ({
+  id: r.id, ref: r.ref, name: r.name, email: r.email, company: r.company || '',
+  interest: r.interest, message: r.message || '', status: r.status || 'new',
+  createdAt: r.createdAt ?? r.created_at ?? null,
+});
+
+export async function listEnrollmentsAdmin() {
+  if (!pool) {
+    return [...memoryEnrollments].reverse().map((e) => ({
+      ...e, courseTitle: courses.find((c) => c.slug === e.courseSlug)?.title ?? e.courseSlug,
+    }));
+  }
+  const { rows } = await pool.query(
+    `SELECT e.ref, e.course_slug, e.name, e.email, e.phone, e.cohort, e.created_at, c.title AS course_title
+     FROM enrollments e LEFT JOIN courses c ON c.slug = e.course_slug ORDER BY e.created_at DESC`,
+  );
+  return rows.map((r) => ({
+    ref: r.ref, courseSlug: r.course_slug, courseTitle: r.course_title || r.course_slug,
+    name: r.name, email: r.email, phone: r.phone, cohort: r.cohort, createdAt: r.created_at,
+  }));
+}
+
+export async function deleteEnrollment(ref) {
+  if (!pool) {
+    const idx = memoryEnrollments.findIndex((e) => e.ref === ref);
+    if (idx >= 0) memoryEnrollments.splice(idx, 1);
+    return idx >= 0;
+  }
+  const { rowCount } = await pool.query('DELETE FROM enrollments WHERE ref = $1', [ref]);
+  return rowCount > 0;
+}
+
+export async function listLeadsAdmin() {
+  if (!pool) return [...memoryLeads].reverse().map((l) => mapLead(l));
+  const { rows } = await pool.query('SELECT * FROM leads ORDER BY created_at DESC');
+  return rows.map(mapLead);
+}
+
+export async function updateLeadStatus(id, status) {
+  if (!pool) {
+    const lead = memoryLeads.find((l) => l.id === Number(id));
+    if (!lead) return null;
+    lead.status = status;
+    return mapLead(lead);
+  }
+  const { rows } = await pool.query('UPDATE leads SET status = $1 WHERE id = $2 RETURNING *', [status, id]);
+  return rows[0] ? mapLead(rows[0]) : null;
+}
+
+export async function deleteLead(id) {
+  if (!pool) {
+    const idx = memoryLeads.findIndex((l) => l.id === Number(id));
+    if (idx >= 0) memoryLeads.splice(idx, 1);
+    return idx >= 0;
+  }
+  const { rowCount } = await pool.query('DELETE FROM leads WHERE id = $1', [id]);
+  return rowCount > 0;
+}
+
+export async function getOverview() {
+  if (!pool) {
+    return {
+      courses: courses.length, services: services.length, articles: articles.length,
+      users: memoryUsers.length, enrollments: memoryEnrollments.length, leads: memoryLeads.length,
+      recentEnrollments: [...memoryEnrollments].reverse().slice(0, 5),
+      recentLeads: [...memoryLeads].reverse().slice(0, 5).map(mapLead),
+    };
+  }
+  const count = async (table) => (await pool.query(`SELECT COUNT(*)::int AS n FROM ${table}`)).rows[0].n;
+  const [c, s, a, u, e, l] = await Promise.all([
+    count('courses'), count('services'), count('articles'), count('users'), count('enrollments'), count('leads'),
+  ]);
+  const recentEnrollments = (await pool.query(
+    `SELECT e.ref, e.course_slug, e.name, e.email, e.cohort, e.created_at, c.title AS course_title
+     FROM enrollments e LEFT JOIN courses c ON c.slug = e.course_slug ORDER BY e.created_at DESC LIMIT 5`,
+  )).rows.map((r) => ({
+    ref: r.ref, courseSlug: r.course_slug, courseTitle: r.course_title || r.course_slug,
+    name: r.name, email: r.email, cohort: r.cohort, createdAt: r.created_at,
+  }));
+  const recentLeads = (await pool.query('SELECT * FROM leads ORDER BY created_at DESC LIMIT 5')).rows.map(mapLead);
+  return { courses: c, services: s, articles: a, users: u, enrollments: e, leads: l, recentEnrollments, recentLeads };
 }

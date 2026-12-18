@@ -537,3 +537,27 @@ export const serviceDetails = {
 for (const service of services) {
   Object.assign(service, serviceDetails[service.slug] || {});
 }
+
+// ---- Site-wide settings (editable in Admin → Site Settings, stored in DB) -------
+export const defaultSettings = {
+  contactEmail: 'hello@aegis-institute.example',
+  announcement: 'SOC-monitored range · Authorised testing only',
+  heroStats: [
+    { value: 480, suffix: '+', label: 'Offensive engagements delivered' },
+    { value: 210, suffix: '+', label: 'Organisations hardened' },
+    { value: 98, suffix: '%', label: 'Criticals validated exploitable' },
+    { value: 12500, suffix: '+', label: 'Operators trained in the Academy' },
+  ],
+  testimonials: [
+    { quote: 'Aegis found in three weeks what two prior pentests missed — an API flaw exposing customer PII. Their report got our board to fund the fix the same day.', author: 'CISO · Regional fintech, 4.2M customers' },
+    { quote: 'Their red team walked our domain in 41 minutes. The purple-team debrief rewired our detections — we have not been caught sleeping since.', author: 'Head of Infrastructure · Logistics group' },
+    { quote: 'I joined the SOC cohort anxious and under-qualified. Six months later I cleared the promotion board with my capstone as the centrepiece.', author: 'SOC Analyst · Academy alumna' },
+  ],
+  faqs: [
+    { question: 'Will a red-team operation disrupt our production systems?', answer: 'No. Every operation runs under signed rules of engagement with a named safety officer, emergency stop procedures and production-change windows. We prove impact with the minimum viable exploitation — we never exfiltrate real data or break services to make a point.' },
+    { question: 'How is Aegis different from running an automated scanner?', answer: 'Scanners find known signatures. Our operators chain manual exploitation, business-logic abuse and identity attacks the way real adversaries do — then validate every finding by actually reaching the asset. Roughly 98% of our criticals are confirmed exploitable, versus single digits for scanner-only output.' },
+    { question: 'I’m new to cybersecurity. Where do I start?', answer: 'Cybersecurity Foundations assumes zero background and gets you through networking, Linux and your first hardened lab in six weeks. From there, the Academy branches into ethical hacking, VAPT, blue team, cloud or GRC — each with live range labs and mentorship.' },
+    { question: 'Do you train our internal team privately?', answer: 'Yes. Corporate cohorts run on private range tenancy with your stack (your cloud, your IdP patterns) and an executive debrief. We also run purple-team exercises that pair our red operators with your SOC in the same room.' },
+    { question: 'What does an engagement cost, really?', answer: 'VAPT sprints start at ₹1.49L, full red-team operations at ₹4.9L, Academy seats at ₹24,999 — all fixed-scope after a free scoping call, ex-GST. No open-ended day rates, no surprise line items.' },
+  ],
+};
