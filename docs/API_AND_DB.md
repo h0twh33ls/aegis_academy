@@ -41,7 +41,8 @@ Errors: `400` validation, `401` unauthenticated, `403` forbidden/CSRF,
   also expire after 30 minutes idle. The raw CSRF
   token is also returned in the JSON body; the client stores it in
   `localStorage` and sends it as `x-csrf-token` on mutations. `getCsrfFromReq`
-  also accepts the `aegis_csrf` cookie as fallback.
+  also accepts the `aegis_csrf` cookie as fallback on protected routes;
+  authenticated enrolment submissions specifically require the CSRF header.
 - Session tokens are SHA-256-hashed before storage; passwords are
   `salt:scryptHash` (`crypto.scryptSync`, per-user 16-byte random salt,
   `N=16384`, `r=8`, `p=1`). Password changes revoke existing sessions and
@@ -59,7 +60,7 @@ Errors: `400` validation, `401` unauthenticated, `403` forbidden/CSRF,
 | `GET /api/articles` | `?category=&search=` | `category` accepts `All` |
 | `GET /api/articles/:slug` | — | Full article body (paragraph array) |
 | `GET /api/settings` | — | Public settings object |
-| `POST /api/enrollments` | `{ courseSlug, name, email, phone?, cohort? }` | Rate-limited (30/15min). Course must exist → `201 { ref }` |
+| `POST /api/enrollments` | `{ courseSlug, name, email, phone?, cohort? }` | Rate-limited (30/15min). Guest submissions are allowed; signed-in users must send `x-csrf-token`. Course must exist → 201 |
 | `POST /api/leads` | `{ name, email, company?, interest, message? }` | `interest` ∈ INTERESTS enum → `201 { ref }` |
 
 ## Auth routes

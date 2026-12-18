@@ -1,11 +1,11 @@
 import { Router } from 'express';
 import {
-  getServices, getCourses, getCourseBySlug, getArticles, getArticleBySlug, getSession,
+  getServices, getCourses, getCourseBySlug, getArticles, getArticleBySlug,
   getSettings, createEnrollment, createLead,
 } from '../db.js';
 import * as schemas from '../schemas.js';
 
-export default function createPublicRoutes(writeLimiter) {
+export default function createPublicRoutes(writeLimiter, requireEnrollmentCsrf) {
   const router = Router();
   router.param('slug', (req, _res, next, value) => {
     try {
@@ -60,12 +60,12 @@ export default function createPublicRoutes(writeLimiter) {
     try { res.json({ ok: true, data: await getSettings() }); } catch (err) { next(err); }
   });
 
-  router.post('/enrollments', writeLimiter, async (req, res, next) => {
+  router.post('/enrollments', writeLimiter, requireEnrollmentCsrf, async (req, res, next) => {
     try {
       const body = schemas.enrollmentSchema.parse(req.body);
       const course = await getCourseBySlug(body.courseSlug);
       if (!course) return res.status(400).json({ ok: false, error: 'Invalid course.' });
-      const session = await getSession(req.cookies?.aegis_session);
+      const session = req.session;
       const userId = session?.user.email === body.email ? session.user.id : null;
       const { ref } = await createEnrollment({
         courseSlug: body.courseSlug,

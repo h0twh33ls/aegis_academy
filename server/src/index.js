@@ -114,7 +114,7 @@ app.use('/api', apiLimiter);
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'aegis-api', database: dbMode, uptimeSeconds: Math.round(process.uptime()) });
 });
-app.use('/api', createPublicRoutes(writeLimiter));
+app.use('/api', createPublicRoutes(writeLimiter, requireEnrollmentCsrf));
 
 const COOKIE_OPTS = {
   httpOnly: true,
@@ -150,6 +150,21 @@ function requireCsrf(req, res, next) {
     return res.status(403).json({ ok: false, error: 'Invalid CSRF token.' });
   }
   next();
+}
+
+async function requireEnrollmentCsrf(req, res, next) {
+  try {
+    const session = await getSession(req.cookies?.aegis_session);
+    req.session = session;
+    if (!session) return next();
+
+    const sent = req.get('x-csrf-token') || '';
+    const expected = session.csrfHash || '';
+    if (!sent || !expected || !safeEqualHex(hashToken(sent), expected)) {
+      return res.status(403).json({ ok: false, error: 'Invalid CSRF token.' });
+    }
+    next();
+  } catch (err) { next(err); }
 }
 
 app.use(async (req, _res, next) => {

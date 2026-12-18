@@ -5,6 +5,9 @@ process.env.VERCEL = '1';
 process.env.DATABASE_URL = '';
 
 const { default: app } = await import('./index.js');
+const {
+  createCourse, createSession, createUser, deleteCourse, deleteUser, getEnrollmentsByUserId,
+} = await import('./db.js');
 const server = app.listen(0, '127.0.0.1');
 await new Promise((resolve) => server.once('listening', resolve));
 const baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -38,4 +41,62 @@ test('malformed, oversized, and unknown API requests return structured client er
   const stats = await fetch(`${baseUrl}/api/stats`);
   assert.equal(stats.status, 401);
   assert.deepEqual(await stats.json(), { ok: false, error: 'Not authenticated.' });
+});
+
+test('enrolments stay guest-accessible but require a CSRF header for signed-in users', async () => {
+  const slug = 'csrf-enrollment-test';
+  const user = await createUser({
+    name: 'CSRF Test User',
+    email: 'csrf-user@example.test',
+    passwordHash: 'not-used',
+  });
+  const session = await createSession(user.id);
+  await createCourse({
+    slug,
+    title: 'CSRF test course',
+    track: 'Test',
+    level: 'Beginner',
+    durationWeeks: 1,
+    lessons: 1,
+    format: 'Test',
+    priceInr: 0,
+    rating: 0,
+    students: 0,
+    description: 'Test fixture',
+    outcomes: [],
+    syllabus: [],
+    image: '',
+    modules: [],
+    prerequisites: [],
+    whoFor: [],
+    tools: [],
+    projects: [],
+    careerRoles: [],
+  });
+
+  const postEnrollment = (email, headers = {}) => fetch(`${baseUrl}/api/enrollments`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: JSON.stringify({ courseSlug: slug, name: 'Test User', email }),
+  });
+
+  try {
+    const guest = await postEnrollment('guest@example.test');
+    assert.equal(guest.status, 201);
+
+    const missingToken = await postEnrollment(user.email, {
+      cookie: `aegis_session=${session.token}`,
+    });
+    assert.equal(missingToken.status, 403);
+
+    const validToken = await postEnrollment(user.email, {
+      cookie: `aegis_session=${session.token}`,
+      'x-csrf-token': session.csrfToken,
+    });
+    assert.equal(validToken.status, 201);
+    assert.equal((await getEnrollmentsByUserId(user.id)).length, 1);
+  } finally {
+    await deleteCourse(slug);
+    await deleteUser(user.id);
+  }
 });
