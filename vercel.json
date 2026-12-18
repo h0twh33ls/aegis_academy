@@ -4,6 +4,7 @@
   "buildCommand": "npm --prefix client run build",
   "outputDirectory": "client/dist",
   "framework": null,
+  "regions": ["sin1"],
   "functions": {
     "api/index.js": {
       "maxDuration": 60

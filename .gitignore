@@ -5,3 +5,7 @@ dist/
 server/.env
 client/.env.local
 *.log
+.vercel
+
+.vercel
+.env*
