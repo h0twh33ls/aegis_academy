@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
-import { ChevronDown, Crosshair, GraduationCap } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { ChevronDown, Crosshair, GraduationCap, TerminalSquare } from 'lucide-react';
 import { Button } from './ui/button.jsx';
 import { Counter, EASE } from './motion.jsx';
 import { fetchSettings } from '../lib/api.js';
@@ -13,6 +13,72 @@ const line = (delay) => ({
   animate: { y: '0%' },
   transition: { duration: 0.85, delay, ease: EASE },
 });
+
+const COMMAND_LINES = [
+  { phase: 'Recon', cmd: 'nmap -sV target.aegis.lab', result: '3 services · 1 exposed panel' },
+  { phase: 'Initial Access', cmd: './exploit --module tomcat_ajp_lfi', result: 'Session opened — www-data' },
+  { phase: 'Privilege Escalation', cmd: 'sudo -l', result: 'NOPASSWD path validated' },
+  { phase: 'Lateral Movement', cmd: 'bloodhound --target DC01', result: '3 hops to Domain Admin' },
+  { phase: 'Objective', cmd: 'aegis-report --attck --debrief', result: 'Coverage mapped · blue team notified' },
+];
+
+/** Single floating command panel over the globe — the hero's one live-fire artifact. */
+function FloatingCommand() {
+  const [index, setIndex] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setIndex((i) => (i + 1) % COMMAND_LINES.length), 2400);
+    return () => clearInterval(id);
+  }, []);
+  const lineNow = COMMAND_LINES[index];
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, x: 24 }}
+      animate={{ opacity: 1, x: 0, y: [0, -8, 0] }}
+      transition={{
+        opacity: { delay: 1.2, duration: 0.6 },
+        x: { delay: 1.2, duration: 0.6, ease: EASE },
+        y: { delay: 1.2, repeat: Infinity, duration: 6, ease: 'easeInOut' },
+      }}
+      className="pointer-events-none absolute bottom-[21%] right-[4%] z-20 hidden w-[340px] border border-zinc-700/80 bg-black/70 px-4 py-3.5 backdrop-blur-md xl:block"
+      aria-hidden="true"
+    >
+      <p className="flex items-center gap-2 font-mono text-[9px] font-bold uppercase tracking-[0.26em] text-zinc-500">
+        <TerminalSquare className="size-4 text-red-500" />
+        Live fire — simulated range
+        <span className="ml-auto size-1.5 animate-pulse bg-red-500 shadow-[0_0_10px_rgba(225,6,0,0.9)]" />
+      </p>
+      <div className="mt-3 min-h-[52px]">
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={lineNow.phase}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.28, ease: EASE }}
+          >
+            <p className="truncate font-mono text-[12.5px] text-zinc-100">
+              <span className="mr-2 font-bold text-red-500">$</span>{lineNow.cmd}
+            </p>
+            <p className="mt-1 truncate font-mono text-[11px] text-zinc-500">
+              <span className="text-emerald-400">[+]</span> {lineNow.result}
+            </p>
+          </motion.div>
+        </AnimatePresence>
+      </div>
+      <div className="mt-3 flex items-center gap-3 border-t border-zinc-800 pt-3">
+        <div className="flex flex-1 gap-1" aria-hidden="true">
+          {COMMAND_LINES.map((item, i) => (
+            <span key={item.phase} className={`h-1 flex-1 transition-colors duration-500 ${i <= index ? 'bg-red-600' : 'bg-zinc-800'}`} />
+          ))}
+        </div>
+        <span className="font-mono text-[9px] font-bold uppercase tracking-[0.18em] text-zinc-400">
+          {index + 1}/5 · {lineNow.phase}
+        </span>
+      </div>
+    </motion.div>
+  );
+}
 
 /**
  * Hero — deliberately simple: one bold statement, one subtle 3D globe as
@@ -95,6 +161,8 @@ export default function Hero() {
           PTES · OWASP ASVS · MITRE ATT&CK® · NDA-first · Report in 5 days
         </motion.p>
       </div>
+
+      <FloatingCommand />
 
       {/* bottom bar — configured stats when present, frameworks line otherwise */}
       <div className="container relative pb-10">
