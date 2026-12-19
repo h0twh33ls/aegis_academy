@@ -45,8 +45,8 @@ export default function Hero() {
 
   return (
     <section id="top" className="relative overflow-hidden pt-36 md:pt-44">
-      {/* 3D layer — a single canvas: full-bleed & faint on mobile, right-weighted on desktop */}
-      <div className="absolute inset-y-0 right-0 w-full opacity-40 sm:w-[64%] sm:opacity-90" aria-hidden="true">
+      {/* 3D layer — full-bleed canvas; the globe itself is offset right inside the scene on desktop */}
+      <div className="absolute inset-0 opacity-45 sm:opacity-100" aria-hidden="true">
         <Suspense fallback={<SceneFallback className="h-full w-full" />}>
           <Scene3D variant="globe" className="h-full w-full" />
         </Suspense>

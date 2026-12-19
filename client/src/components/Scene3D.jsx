@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { Canvas, useFrame } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Float, Line, Sparkles, Stars } from '@react-three/drei';
 import { Bloom, EffectComposer, Noise, Vignette } from '@react-three/postprocessing';
 
@@ -58,7 +58,7 @@ function GlobePoints({ radius = 2.05, count = 1400 }) {
       <bufferGeometry>
         <bufferAttribute attach="attributes-position" args={[positions, 3]} />
       </bufferGeometry>
-      <pointsMaterial size={0.028} color="#67e8f9" transparent opacity={0.75} sizeAttenuation depthWrite={false} />
+      <pointsMaterial size={0.034} color="#67e8f9" transparent opacity={0.95} sizeAttenuation depthWrite={false} />
     </points>
   );
 }
@@ -103,9 +103,9 @@ function AttackArc({ arc }) {
   });
   return (
     <group>
-      <Line points={points} color={arc.color} lineWidth={1.1} transparent opacity={0.55} />
+      <Line points={points} color={arc.color} lineWidth={1.8} transparent opacity={0.75} />
       <mesh ref={packet}>
-        <sphereGeometry args={[arc.color === CYAN ? 0.045 : 0.06, 10, 10]} />
+        <sphereGeometry args={[arc.color === CYAN ? 0.06 : 0.075, 10, 10]} />
         <meshBasicMaterial color={arc.color} />
       </mesh>
     </group>
@@ -168,15 +168,15 @@ function PulsingCore() {
   return (
     <group ref={wrap}>
       <mesh>
-        <icosahedronGeometry args={[0.62, 1]} />
-        <meshStandardMaterial color="#450a0a" emissive="#e10600" emissiveIntensity={0.55} wireframe />
+        <icosahedronGeometry args={[0.8, 1]} />
+        <meshStandardMaterial color="#450a0a" emissive="#e10600" emissiveIntensity={0.7} wireframe />
       </mesh>
       <mesh ref={shell}>
-        <icosahedronGeometry args={[0.92, 1]} />
-        <meshBasicMaterial color={RED} wireframe transparent opacity={0.28} />
+        <icosahedronGeometry args={[1.08, 1]} />
+        <meshBasicMaterial color={RED} wireframe transparent opacity={0.38} />
       </mesh>
       <mesh>
-        <sphereGeometry args={[0.3, 24, 24]} />
+        <sphereGeometry args={[0.37, 24, 24]} />
         <meshStandardMaterial color="#ff2a1f" emissive="#ff2a1f" emissiveIntensity={2.4} roughness={0.25} />
       </mesh>
     </group>
@@ -190,52 +190,115 @@ function OrbitSatellite({ radius, tilt, speed, color }) {
     <group rotation={[tilt, 0, 0]}>
       <group ref={ref}>
         <mesh>
-          <torusGeometry args={[radius, 0.006, 8, 160]} />
-          <meshBasicMaterial color={color} transparent opacity={0.5} />
+          <torusGeometry args={[radius, 0.008, 8, 160]} />
+          <meshBasicMaterial color={color} transparent opacity={0.7} />
         </mesh>
         <mesh position={[radius, 0, 0]}>
-          <octahedronGeometry args={[0.09, 0]} />
+          <octahedronGeometry args={[0.1, 0]} />
           <meshBasicMaterial color={color} wireframe />
+        </mesh>
+        <mesh position={[-radius, 0, 0]}>
+          <octahedronGeometry args={[0.065, 0]} />
+          <meshBasicMaterial color={color} wireframe transparent opacity={0.8} />
         </mesh>
       </group>
     </group>
   );
 }
 
-function GlobeScene() {
+/** Falling data streaks around the globe — subtle matrix-style rain, one instanced draw. */
+function RainStreaks({ count = 130 }) {
+  const mesh = useRef();
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  const seeds = useMemo(() => {
+    const rand = mulberry(2024);
+    return Array.from({ length: count }, () => ({
+      x: (rand() - 0.5) * 9,
+      z: (rand() - 0.5) * 5 - 0.5,
+      y: rand() * 7 - 3.5,
+      speed: 0.7 + rand() * 1.5,
+      len: 0.22 + rand() * 0.4,
+    }));
+  }, [count]);
+  useFrame((_, delta) => {
+    const m = mesh.current;
+    if (!m) return;
+    for (let i = 0; i < seeds.length; i += 1) {
+      const s = seeds[i];
+      s.y -= delta * s.speed;
+      if (s.y < -3.6) s.y = 3.6;
+      dummy.position.set(s.x, s.y, s.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, s.len, 1);
+      dummy.updateMatrix();
+      m.setMatrixAt(i, dummy.matrix);
+    }
+    m.instanceMatrix.needsUpdate = true;
+  });
+  return (
+    <instancedMesh ref={mesh} args={[undefined, undefined, count]} frustumCulled={false}>
+      <boxGeometry args={[0.016, 1, 0.016]} />
+      <meshBasicMaterial color={RED} transparent opacity={0.45} />
+    </instancedMesh>
+  );
+}
+
+/** Rotating polar targeting grid under the globe — hologram table feel. */
+function PolarGrid() {
+  const ref = useRef();
+  useFrame((_, delta) => { if (ref.current) ref.current.rotation.y += delta * 0.06; });
+  return (
+    <group ref={ref} position={[0, -2.5, 0]}>
+      <polarGridHelper args={[3.6, 16, 7, 72, '#8a1512', '#3f3f46']} />
+    </group>
+  );
+}
+
+function GlobeScene({ lowPower = false }) {
   const group = useRef();
   usePointerParallax(group, 0.4);
   const spin = useRef();
-  const arcs = useMemo(() => makeArcs(), []);
+  const size = useThree((s) => s.size);
+  const camera = useThree((s) => s.camera);
+  const arcs = useMemo(() => makeArcs(2.05, lowPower ? 8 : 12), [lowPower]);
   useFrame((_, delta) => { if (spin.current) spin.current.rotation.y += delta * 0.09; });
+  // Responsive rig: pull the camera back on narrow screens so the globe stays framed.
+  useEffect(() => {
+    const aspect = size.width / Math.max(1, size.height);
+    camera.position.z = aspect < 0.75 ? 11.5 : aspect < 1.2 ? 8.6 : 7.1;
+    camera.updateProjectionMatrix();
+  }, [size, camera]);
+  const offsetX = size.width >= 1024 ? 1.85 : size.width >= 768 ? 1.35 : 0;
   return (
-    <group ref={group}>
+    <group ref={group} position-x={offsetX}>
       <ambientLight intensity={0.55} />
       <pointLight position={[5, 4, 5]} intensity={26} color="#ff2a1f" />
       <pointLight position={[-6, -3, 4]} intensity={18} color="#00e5ff" />
       <group ref={spin}>
         <mesh>
           <sphereGeometry args={[2.05, 40, 40]} />
-          <meshBasicMaterial color="#e10600" wireframe transparent opacity={0.055} />
+          <meshBasicMaterial color="#e10600" wireframe transparent opacity={0.1} />
         </mesh>
         {[0, Math.PI / 3, -Math.PI / 3].map((r, i) => (
           <mesh key={i} rotation={[Math.PI / 2 + r * 0.35, 0, r]}>
-            <torusGeometry args={[2.05, 0.004, 6, 140]} />
-            <meshBasicMaterial color={i === 1 ? CYAN : RED} transparent opacity={0.3} />
+            <torusGeometry args={[2.05, 0.006, 6, 140]} />
+            <meshBasicMaterial color={i === 1 ? CYAN : RED} transparent opacity={0.5} />
           </mesh>
         ))}
-        <GlobePoints />
+        <GlobePoints count={lowPower ? 850 : 1600} />
         {arcs.map((arc, i) => <AttackArc key={i} arc={arc} />)}
       </group>
       <Float speed={1.6} rotationIntensity={0.3} floatIntensity={0.55}>
         <PulsingCore />
       </Float>
       <OrbitSatellite radius={2.7} tilt={Math.PI / 3.1} speed={0.5} color={CYAN} />
-      <OrbitSatellite radius={3.0} tilt={-Math.PI / 4.2} speed={-0.34} color={RED} />
-      <Shards />
-      <Sparkles count={90} scale={[9, 6, 6]} size={2.2} speed={0.35} color={RED} opacity={0.7} />
-      <Sparkles count={60} scale={[10, 7, 6]} size={1.7} speed={0.25} color={CYAN} opacity={0.55} />
-      <Stars radius={26} depth={22} count={1500} factor={3} saturation={0} fade speed={0.6} />
+      <OrbitSatellite radius={3.05} tilt={-Math.PI / 4.2} speed={-0.34} color={RED} />
+      <Shards count={lowPower ? 45 : 90} />
+      <PolarGrid />
+      {!lowPower && <RainStreaks />}
+      <Sparkles count={lowPower ? 40 : 90} scale={[9, 6, 6]} size={2.4} speed={0.35} color={RED} opacity={0.75} />
+      <Sparkles count={lowPower ? 30 : 60} scale={[10, 7, 6]} size={1.9} speed={0.25} color={CYAN} opacity={0.6} />
+      <Stars radius={26} depth={22} count={lowPower ? 700 : 1500} factor={3} saturation={0} fade speed={0.6} />
     </group>
   );
 }
@@ -291,30 +354,29 @@ export default function Scene3D({ variant = 'globe', className = '' }) {
   useEffect(() => {
     const el = hostRef.current;
     if (!el) return undefined;
-    const obs = new IntersectionObserver(([e]) => setActive(e.isIntersecting), { threshold: 0.04 });
+    const obs = new IntersectionObserver(([e]) => setActive(e.isIntersecting), { threshold: 0, rootMargin: '240px' });
     obs.observe(el);
     return () => obs.disconnect();
   }, []);
 
   const isGlobe = variant === 'globe';
-  if (reducedMotion || lowPower) {
-    return <div ref={hostRef} className={`relative overflow-hidden bg-[radial-gradient(circle_at_55%_45%,rgba(225,6,0,0.2),transparent_42%),linear-gradient(135deg,#090909,#120606)] ${className}`} aria-hidden="true" />;
-  }
+  // Never swap the scene for a blank panel: low-power devices get the same
+  // animation at reduced density/DPR, reduced-motion gets a single static frame.
   return (
     <div ref={hostRef} className={className} aria-hidden="true">
       <Canvas
-        dpr={[1, 2]}
-        frameloop={active && !reducedMotion ? 'always' : 'never'}
+        dpr={lowPower ? [1, 1.25] : [1, 1.75]}
+        frameloop={reducedMotion ? 'demand' : active ? 'always' : 'never'}
         camera={{ position: isGlobe ? [0, 0.35, 7.1] : [0, 0.2, 5.4], fov: isGlobe ? 42 : 45 }}
         gl={{ antialias: true, alpha: !isGlobe, powerPreference: 'high-performance' }}
         onCreated={({ gl }) => gl.setClearColor('#000000', isGlobe ? 1 : 0)}
       >
-        {isGlobe ? <GlobeScene /> : <CoreScene />}
+        {isGlobe ? <GlobeScene lowPower={lowPower} /> : <CoreScene />}
         {isGlobe && (
-          <EffectComposer multisampling={2}>
-            <Bloom intensity={1.15} luminanceThreshold={0.18} luminanceSmoothing={0.32} mipmapBlur />
-            <Noise opacity={0.055} />
-            <Vignette eskil={false} offset={0.22} darkness={0.78} />
+          <EffectComposer multisampling={lowPower ? 0 : 4}>
+            <Bloom intensity={1.35} luminanceThreshold={0.16} luminanceSmoothing={0.34} mipmapBlur />
+            <Noise opacity={0.06} />
+            <Vignette eskil={false} offset={0.2} darkness={0.75} />
           </EffectComposer>
         )}
       </Canvas>
