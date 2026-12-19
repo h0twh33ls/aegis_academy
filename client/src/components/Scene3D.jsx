@@ -212,15 +212,15 @@ function GlobeScene({ lowPower = false }) {
   const spin = useRef();
   const size = useThree((s) => s.size);
   const camera = useThree((s) => s.camera);
-  const arcs = useMemo(() => makeArcs(2.05, lowPower ? 6 : 9), [lowPower]);
+  const arcs = useMemo(() => makeArcs(2.05, 5), []);
   useFrame((_, delta) => { if (spin.current) spin.current.rotation.y += delta * 0.09; });
   // Responsive rig: pull the camera back on narrow screens so the globe stays framed.
   useEffect(() => {
     const aspect = size.width / Math.max(1, size.height);
-    camera.position.z = aspect < 0.75 ? 13.5 : aspect < 1.2 ? 10.6 : 9.2;
+    camera.position.z = aspect < 0.75 ? 13.5 : aspect < 1.2 ? 10.6 : 9.8;
     camera.updateProjectionMatrix();
   }, [size, camera]);
-  const offsetX = size.width >= 1024 ? 2.15 : size.width >= 768 ? 1.6 : 0;
+  const offsetX = size.width >= 1024 ? 2.45 : size.width >= 768 ? 1.8 : 0;
   return (
     <group ref={group} position-x={offsetX}>
       <ambientLight intensity={0.55} />
@@ -237,18 +237,14 @@ function GlobeScene({ lowPower = false }) {
             <meshBasicMaterial color={i === 1 ? CYAN : RED} transparent opacity={0.32} />
           </mesh>
         ))}
-        <GlobePoints count={lowPower ? 700 : 1150} />
+        <GlobePoints count={lowPower ? 550 : 900} />
         {arcs.map((arc, i) => <AttackArc key={i} arc={arc} />)}
       </group>
       <Float speed={1.6} rotationIntensity={0.3} floatIntensity={0.55}>
         <PulsingCore />
       </Float>
-      <OrbitSatellite radius={2.7} tilt={Math.PI / 3.1} speed={0.5} color={CYAN} />
-      <OrbitSatellite radius={3.05} tilt={-Math.PI / 4.2} speed={-0.34} color={RED} />
-      <Shards count={lowPower ? 24 : 44} />
-      <Sparkles count={lowPower ? 25 : 50} scale={[9, 6, 6]} size={2.2} speed={0.35} color={RED} opacity={0.6} />
-      <Sparkles count={lowPower ? 18 : 35} scale={[10, 7, 6]} size={1.8} speed={0.25} color={CYAN} opacity={0.5} />
-      <Stars radius={26} depth={22} count={lowPower ? 500 : 1100} factor={3} saturation={0} fade speed={0.6} />
+      <OrbitSatellite radius={2.85} tilt={Math.PI / 3.1} speed={0.35} color={CYAN} />
+      <Stars radius={26} depth={22} count={600} factor={3} saturation={0} fade speed={0.6} />
     </group>
   );
 }
@@ -324,7 +320,7 @@ export default function Scene3D({ variant = 'globe', className = '' }) {
         {isGlobe ? <GlobeScene lowPower={lowPower} /> : <CoreScene />}
         {isGlobe && (
           <EffectComposer multisampling={lowPower ? 0 : 4}>
-            <Bloom intensity={1.0} luminanceThreshold={0.22} luminanceSmoothing={0.34} mipmapBlur />
+            <Bloom intensity={0.85} luminanceThreshold={0.24} luminanceSmoothing={0.34} mipmapBlur />
             <Noise opacity={0.06} />
             <Vignette eskil={false} offset={0.2} darkness={0.75} />
           </EffectComposer>
