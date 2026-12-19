@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
-import { Activity, ChevronDown, Crosshair, GraduationCap, Lock, ShieldAlert, TerminalSquare } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { ChevronDown, Crosshair, GraduationCap, Radar, ShieldAlert, Target, Terminal, TerminalSquare } from 'lucide-react';
 import { Button } from './ui/button.jsx';
 import { Badge } from './ui/badge.jsx';
 import { Counter, EASE } from './motion.jsx';
@@ -14,6 +14,123 @@ const line = (delay) => ({
   animate: { y: '0%' },
   transition: { duration: 0.9, delay, ease: EASE },
 });
+
+const TECHNIQUES = [
+  { code: 'T1566.002', name: 'Spearphishing Link', phase: 'Initial Access' },
+  { code: 'T1078', name: 'Valid Accounts', phase: 'Initial Access' },
+  { code: 'T1059.001', name: 'PowerShell', phase: 'Execution' },
+  { code: 'T1003.001', name: 'LSASS Memory', phase: 'Credential Access' },
+  { code: 'T1021.002', name: 'SMB / Windows Admin Shares', phase: 'Lateral Movement' },
+  { code: 'T1489', name: 'Service Stop', phase: 'Impact' },
+];
+
+const BEACON_LINES = [
+  '[*] beacon check-in · jitter 23% · sleep 45s',
+  '[+] 3 hosts enumerated · 1 high-value target',
+  '[*] task queued: enumerate domain shares',
+  '[!] EDR heartbeat nominal — staying dark',
+  '[+] credential material staged for exfil rehearsal',
+];
+
+const OBJECTIVE_STEPS = ['Recon', 'Initial Access', 'Evasion', 'PrivEsc', 'Objective'];
+
+function useCycle(length, ms) {
+  const [index, setIndex] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setIndex((i) => (i + 1) % length), ms);
+    return () => clearInterval(id);
+  }, [length, ms]);
+  return index;
+}
+
+function TechniqueTicker() {
+  const index = useCycle(TECHNIQUES.length, 2400);
+  const t = TECHNIQUES[index];
+  return (
+    <div className="w-64">
+      <p className="flex items-center gap-2 font-mono text-[9px] font-bold uppercase tracking-[0.24em] text-zinc-500">
+        <Radar className="size-4 text-red-400" /> ATT&CK® sequence
+        <span className="ml-auto text-red-400">{t.phase}</span>
+      </p>
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={t.code}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -8 }}
+          transition={{ duration: 0.3, ease: EASE }}
+          className="mt-2"
+        >
+          <p className="font-mono text-xl font-extrabold tracking-wide text-cyan-300">{t.code}</p>
+          <p className="font-display text-sm font-bold leading-tight text-white">{t.name}</p>
+        </motion.div>
+      </AnimatePresence>
+      <div className="mt-3 flex gap-1" aria-hidden="true">
+        {TECHNIQUES.map((item, i) => (
+          <span key={item.code} className={`h-1 flex-1 -skew-x-12 transition-colors duration-300 ${i <= index ? 'bg-red-600' : 'bg-zinc-800'}`} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function BeaconCard() {
+  const index = useCycle(BEACON_LINES.length, 2600);
+  const visible = [0, 1, 2].map((offset) => BEACON_LINES[(index + offset) % BEACON_LINES.length]);
+  return (
+    <div className="w-72">
+      <p className="flex items-center gap-2 font-mono text-[9px] font-bold uppercase tracking-[0.24em] text-zinc-500">
+        <Terminal className="size-4 text-red-400" /> implant-07 // c2 check-in
+        <span className="ml-auto size-1.5 animate-pulse bg-emerald-400" aria-hidden="true" />
+      </p>
+      <div className="mt-2.5 space-y-1 font-mono text-[11px] leading-relaxed">
+        {visible.map((line, i) => (
+          <motion.p
+            key={`${line}-${i}`}
+            initial={{ opacity: 0, x: -6 }}
+            animate={{ opacity: 1 - i * 0.28, x: 0 }}
+            transition={{ duration: 0.3 }}
+            className={line.startsWith('[!]') ? 'text-amber-300' : line.startsWith('[+]') ? 'text-emerald-300' : 'text-zinc-400'}
+          >
+            {line}
+          </motion.p>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ObjectiveCard() {
+  const step = useCycle(OBJECTIVE_STEPS.length, 2100);
+  return (
+    <div className="w-60">
+      <p className="flex items-center gap-2 font-mono text-[9px] font-bold uppercase tracking-[0.24em] text-zinc-500">
+        <Target className="size-4 text-red-400" /> Objective: Domain Admin
+        <span className="ml-auto font-bold text-red-400">{Math.round(((step + 1) / OBJECTIVE_STEPS.length) * 100)}%</span>
+      </p>
+      <div className="mt-3 flex gap-1" aria-hidden="true">
+        {OBJECTIVE_STEPS.map((label, i) => (
+          <span key={label} className={`h-3.5 flex-1 -skew-x-12 transition-colors duration-500 ${i <= step ? 'bg-red-600 shadow-[0_0_10px_rgba(225,6,0,0.7)]' : 'bg-zinc-800'}`} />
+        ))}
+      </div>
+      <p className="mt-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.16em]">
+        <span className="text-zinc-500">Phase</span>
+        <AnimatePresence mode="wait">
+          <motion.span
+            key={OBJECTIVE_STEPS[step]}
+            initial={{ opacity: 0, y: 5 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -5 }}
+            transition={{ duration: 0.25 }}
+            className="font-bold text-zinc-100"
+          >
+            {step + 1}/5 · {OBJECTIVE_STEPS[step]}
+          </motion.span>
+        </AnimatePresence>
+      </p>
+    </div>
+  );
+}
 
 function FloatCard({ className, delay = 0, duration = 5, children }) {
   return (
@@ -107,37 +224,24 @@ export default function Hero() {
         {/* HUD coordinates */}
         <div className="pointer-events-none absolute right-0 top-6 hidden font-mono text-[10px] uppercase tracking-[0.24em] text-zinc-600 xl:block" aria-hidden="true">
           <p>Node // 28.61 — 77.20</p>
-          <p className="mt-1 text-right text-red-500/80">Target locked</p>
+          <p className="mt-1 text-right text-red-500/80">Range // Live fire</p>
         </div>
       </div>
 
       {/* sweeping scan beam */}
       <div className="animate-scan-y pointer-events-none absolute inset-x-0 top-0 z-[5] h-28 bg-gradient-to-b from-transparent via-red-500/[0.08] to-transparent" aria-hidden="true" />
 
-      {/* floating HUD intel cards over the globe */}
+      {/* floating red-team HUD cards over the globe */}
       <FloatCard className="right-[4%] top-[21%]" delay={0} duration={5}>
-        <Activity className="size-5 text-red-400" />
-        <span>
-          <span className="block font-mono text-[9px] font-bold uppercase tracking-[0.24em] text-zinc-500">Training range</span>
-          <span className="block font-display text-lg font-bold leading-tight text-white">Simulation</span>
-        </span>
-        <span className="size-1.5 animate-pulse bg-emerald-400" aria-hidden="true" />
+        <TechniqueTicker />
       </FloatCard>
 
-      <FloatCard className="right-[24%] top-[52%]" delay={0.15} duration={6}>
-        <Crosshair className="animate-spin-slow size-6 text-red-400" />
-        <span>
-          <span className="block font-mono text-[9px] font-bold uppercase tracking-[0.24em] text-zinc-500">Target locked</span>
-          <span className="block font-mono text-xs font-bold text-white">185.220.××.×× :443</span>
-        </span>
+      <FloatCard className="right-[23%] top-[50%]" delay={0.15} duration={6}>
+        <BeaconCard />
       </FloatCard>
 
-      <FloatCard className="right-[7%] top-[63%]" delay={0.3} duration={5.5}>
-        <Lock className="size-5 text-cyan-300" />
-        <span>
-          <span className="block font-mono text-[9px] font-bold uppercase tracking-[0.24em] text-zinc-500">Session</span>
-          <span className="block font-mono text-xs font-bold text-white">ENCRYPTED · TLS 1.3</span>
-        </span>
+      <FloatCard className="right-[6%] top-[64%]" delay={0.3} duration={5.5}>
+        <ObjectiveCard />
       </FloatCard>
 
       {/* rotating seal */}
