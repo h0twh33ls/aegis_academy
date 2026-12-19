@@ -217,7 +217,7 @@ function GlobeScene({ lowPower = false }) {
   // Responsive rig: pull the camera back on narrow screens so the globe stays framed.
   useEffect(() => {
     const aspect = size.width / Math.max(1, size.height);
-    camera.position.z = aspect < 0.75 ? 12.5 : aspect < 1.2 ? 9.8 : 8.4;
+    camera.position.z = aspect < 0.75 ? 13.5 : aspect < 1.2 ? 10.6 : 9.2;
     camera.updateProjectionMatrix();
   }, [size, camera]);
   const offsetX = size.width >= 1024 ? 2.15 : size.width >= 768 ? 1.6 : 0;
